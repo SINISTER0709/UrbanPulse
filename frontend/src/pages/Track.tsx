@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api/client';
+import { subscribeStoreUpdated } from '../utils/mockSync';
 import { CatIcon, StatusPill } from '../components/ui';
 import { CATEGORY_LABELS, fmt } from '../types/urbanpulse';
 
@@ -72,6 +73,21 @@ export default function Track() {
         .then(setR)
         .catch(() => setR(null));
     }
+  }, [id]);
+
+  useEffect(() => {
+    return subscribeStoreUpdated(() => {
+      api
+        .myComplaints()
+        .then((items) => setMyList(items || []))
+        .catch(() => {});
+      if (id) {
+        api
+          .track(id)
+          .then(setR)
+          .catch(() => {});
+      }
+    });
   }, [id]);
 
   const handleSearch = () => {

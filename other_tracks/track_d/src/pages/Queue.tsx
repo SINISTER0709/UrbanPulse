@@ -10,6 +10,7 @@ import {
   FolderCheck,
 } from 'lucide-react';
 import { api } from '../api/client';
+import { subscribeStoreUpdated } from '../utils/mockSync';
 import { useAuth } from '../context/Auth';
 import { CatIcon, SevPill, StatusPill, UrgentPill, ScoreBreakdown } from '../components/ui';
 import {
@@ -50,6 +51,7 @@ export default function Queue() {
   const load = () => api.incidents(f).then(setD);
   useEffect(() => {
     load();
+    return subscribeStoreUpdated(load);
   }, [f]);
   const s = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
 

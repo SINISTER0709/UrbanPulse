@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import Notifications from '../components/Notifications';
 import { api } from '../api/client';
+import { subscribeStoreUpdated } from '../utils/mockSync';
 import { useAuth } from '../context/Auth';
 import { CatIcon, SevPill, StatusPill } from '../components/ui';
 import { LiveMap, liveState, LIVE_COLORS } from '../components/MapView';
@@ -35,6 +36,7 @@ export default function Overview() {
   const load = () => api.incidents({}).then(setD);
   useEffect(() => {
     load();
+    return subscribeStoreUpdated(load);
   }, []);
 
   const act = d.filter((i) => !['resolved', 'closed'].includes(i.status));

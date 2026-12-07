@@ -1,5 +1,5 @@
-import {useState,useEffect} from 'react';import {Link} from 'react-router-dom';import {Bell,Siren,UserX,Copy} from 'lucide-react';import {api} from '../api/client';
-export function useAlerts():[any[],()=>void]{const [d,setD]=useState<any[]>([]);const reload=()=>{api.incidents({}).then(setD)};useEffect(reload,[]);
+import {useState,useEffect} from 'react';import {Link} from 'react-router-dom';import {Bell,Siren,UserX,Copy} from 'lucide-react';import {api} from '../api/client';import {subscribeStoreUpdated} from '../utils/mockSync';
+export function useAlerts():[any[],()=>void]{const [d,setD]=useState<any[]>([]);const reload=()=>{api.incidents({}).then(setD)};useEffect(()=>{reload();return subscribeStoreUpdated(reload)},[]);
 const act=d.filter(i=>!['resolved','closed'].includes(i.status));
 const openOnly=d.filter(i=>['open','triaged'].includes(i.status));
 const A=[...openOnly.filter(i=>i.urgent_review_flag).map(inc=>({id:inc.id+'u',inc,kind:'Urgent review required',tone:'bg-red-50 text-red-600',icon:Siren})),

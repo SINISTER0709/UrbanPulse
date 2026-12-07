@@ -8,7 +8,7 @@
 [![Vite](https://img.shields.io/badge/Vite-5.3+-646CFF?style=flat&logo=vite&logoColor=white)](https://vitejs.dev)
 [![PostGIS](https://img.shields.io/badge/PostGIS-3.4+-336791?style=flat&logo=postgresql&logoColor=white)](https://postgis.net)
 [![Pytest](https://img.shields.io/badge/Backend%20Tests-50%20Passed-brightgreen?style=flat&logo=pytest&logoColor=white)](https://pytest.org)
-[![Vitest](https://img.shields.io/badge/Frontend%20Tests-17%20Passed-brightgreen?style=flat&logo=vitest&logoColor=white)](https://vitest.dev)
+[![Vitest](https://img.shields.io/badge/Frontend%20Tests-18%20Passed-brightgreen?style=flat&logo=vitest&logoColor=white)](https://vitest.dev)
 
 ---
 
@@ -17,11 +17,10 @@
 The frontend portal is configured for automatic static deployment to **GitHub Pages** via [deploy.yml](.github/workflows/deploy.yml):
 
 - **Live URL:** **https://sinister0709.github.io/UrbanPulse/**
-- **Browser Demo Mode:** Automatically activates when hosted on `*.github.io` (or built with `VITE_USE_MOCK=true`), persisting complaints, triage edits, and priority recalculations locally in `localStorage` without requiring a running Python backend.
-- **GitHub Pages Demo Sign-In:**
-  - **Citizen Portal:** Enter any non-admin email (e.g., `citizen@urbanpulse.local`) and any password.
-  - **Administrator Operations Center:** Click **Login as admin** and enter an email starting with `admin` (e.g., `admin@urbanpulse.local`) with any password.
-  - **Department View:** Sign in with an email starting with `dep` (e.g., `dep@urbanpulse.local`).
+- **Browser Demo Mode:** Automatically activates when hosted on `*.github.io` (or built with `VITE_USE_MOCK=true`), connecting **Citizen Portal** and **Admin Operations Center** via shared browser storage (`localStorage`) + live cross-tab sync (`BroadcastChannel` / `storage` events) with per-tab session isolation (`sessionStorage`).
+- **GitHub Pages Demo Navigation & Sign-In:**
+  - Use the 1-click **Citizen Portal** / **Admin Portal** quick-access buttons on `/login` or the **Switch to Admin / Switch to Citizen** button in the sidebar to move seamlessly between portals—complaints submitted in Citizen Portal immediately appear in Admin Overview, Queue, Map, Alerts, and Analytics, and Admin updates reflect live in Citizen Track.
+  - Or sign in manually with any non-admin email for Citizen, `admin@...` (clicking **Login as admin**) for Administrator, or `dep@...` for Department.
 - **One-Time GitHub Repository Setup:** Under **Settings → Pages → Build and deployment → Source**, ensure **GitHub Actions** is selected. Pushing to `main` automatically builds and deploys `frontend/dist` (with `GITHUB_PAGES=true`, `VITE_USE_MOCK=true`, and SPA `404.html` fallback).
 
 ---
@@ -207,7 +206,7 @@ Backend/.venv/Scripts/pytest.exe Backend/tests/test_auth.py Backend/tests/test_c
 npm --prefix frontend test
 npx --prefix frontend tsc -p frontend/tsconfig.json --noEmit
 ```
-* **Observed Totals:** **`17 passed`** across [Submit.test.tsx](frontend/src/pages/Submit.test.tsx) (`12`) and [AdminAndTrackUI.test.tsx](frontend/src/pages/AdminAndTrackUI.test.tsx) (`5`), plus clean `tsc --noEmit` and Vite production builds.
+* **Observed Totals:** **`18 passed`** across [Submit.test.tsx](frontend/src/pages/Submit.test.tsx) (`12`), [AdminAndTrackUI.test.tsx](frontend/src/pages/AdminAndTrackUI.test.tsx) (`5`), and [mockSyncIntegration.test.ts](frontend/src/api/mockSyncIntegration.test.ts) (`1`), plus clean `tsc --noEmit` and Vite production builds.
 
 ---
 

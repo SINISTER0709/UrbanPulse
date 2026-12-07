@@ -14,6 +14,7 @@ import {
   CartesianGrid,
 } from 'recharts';
 import { api } from '../api/client';
+import { subscribeStoreUpdated } from '../utils/mockSync';
 import { IncidentMap } from '../components/MapView';
 import { CATEGORIES, CATEGORY_LABELS, SEVERITIES } from '../types/urbanpulse';
 
@@ -38,7 +39,9 @@ export default function Analytics() {
   const [c, setC] = useState('');
 
   useEffect(() => {
-    api.incidents({}).then(setD);
+    const load = () => api.incidents({}).then(setD);
+    load();
+    return subscribeStoreUpdated(load);
   }, []);
 
   const v = d.filter((i) => !c || i.category === c);

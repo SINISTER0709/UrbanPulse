@@ -14,8 +14,10 @@ import {
   PanelLeftOpen,
   Menu,
   X,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { useAuth } from '../context/Auth';
+import { isMockMode } from '../utils/mockSync';
 import { Logo } from './Logo';
 
 const ADMIN: any[] = [
@@ -41,8 +43,18 @@ const CITIZEN: any[] = [
 ];
 
 function Sidebar({ sections, subtitle }: any) {
-  const { user, logout } = useAuth();
+  const { user, logout, switchPortal } = useAuth();
   const nav = useNavigate();
+  const showPortalSwitch = isMockMode() && typeof switchPortal === 'function';
+  const targetRole: 'Citizen' | 'Admin' = user.role === 'Citizen' ? 'Admin' : 'Citizen';
+  const switchLabel = targetRole === 'Admin' ? 'Switch to Admin' : 'Switch to Citizen';
+  const handleSwitchPortal = async () => {
+    if (!switchPortal) return;
+    await switchPortal(targetRole);
+    setMenu(false);
+    setMobileOpen(false);
+    nav(targetRole === 'Admin' ? '/admin' : '/');
+  };
   const [col, setCol] = useState(() => {
     try {
       return typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function'
@@ -113,6 +125,15 @@ function Sidebar({ sections, subtitle }: any) {
                   <p className="text-xs font-bold truncate">{user.full_name}</p>
                   <p className="text-[11px] text-slate-500">{user.role === 'Admin' ? 'Administrator' : user.role}</p>
                 </div>
+                {showPortalSwitch && (
+                  <button
+                    type="button"
+                    className="w-full text-left text-sm flex items-center gap-2 py-1.5 text-brand hover:bg-brand-light rounded px-1.5"
+                    onClick={handleSwitchPortal}
+                  >
+                    <ArrowLeftRight size={14} /> {switchLabel}
+                  </button>
+                )}
                 <button
                   className="w-full text-left text-sm flex items-center gap-2 py-1.5 text-red-600 hover:bg-red-50 rounded px-1.5"
                   onClick={() => {
@@ -212,6 +233,16 @@ function Sidebar({ sections, subtitle }: any) {
         ))}
 
         <div className="mt-auto relative border-t pt-2">
+          {showPortalSwitch && !col && (
+            <button
+              type="button"
+              onClick={handleSwitchPortal}
+              className="w-full mb-1.5 btn-s !py-1.5 text-xs flex items-center justify-center gap-1.5 text-brand border-brand/30"
+            >
+              <ArrowLeftRight size={13} />
+              <span>{switchLabel}</span>
+            </button>
+          )}
           <button
             className="flex items-center gap-2 p-2 w-full text-left rounded-lg hover:bg-slate-50"
             aria-expanded={menu}

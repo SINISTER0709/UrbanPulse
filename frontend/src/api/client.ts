@@ -1,18 +1,17 @@
 import axios from 'axios';
-import { dist } from '../types/urbanpulse';
+import { CATEGORY_DEPARTMENTS, dist } from '../types/urbanpulse';
+import { MOCK_STORE_KEY, getAuthItem, isMockMode, notifyStoreUpdated, setAuthItem } from '../utils/mockSync';
 
-export const MOCK =
-  import.meta.env.VITE_USE_MOCK === 'true' ||
-  (typeof window !== 'undefined' && window.location.hostname.includes('github.io'));
+export const MOCK = isMockMode();
 
 const http = axios.create({ baseURL: import.meta.env.VITE_API_URL || '/api' });
 http.interceptors.request.use((c) => {
-  const t = localStorage.getItem('up_token');
+  const t = getAuthItem('up_token');
   if (t) c.headers.Authorization = 'Bearer ' + t;
   return c;
 });
 
-const STORAGE_KEY = 'up_mock_store_v1';
+const STORAGE_KEY = MOCK_STORE_KEY;
 const wait = (v: any) => new Promise<any>((r) => setTimeout(() => r(v), 150));
 const iso = (h: number) => new Date(Date.now() - h * 36e5).toISOString();
 
@@ -209,6 +208,7 @@ function saveStore(store: { incidents: any[]; seq: number }) {
       // ignore
     }
   }
+  notifyStoreUpdated();
 }
 
 let store = loadStore();
@@ -216,7 +216,34 @@ let store = loadStore();
 function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onload = () => {
+      const raw = typeof reader.result === 'string' ? reader.result : '';
+      if (!raw || typeof document === 'undefined' || typeof Image === 'undefined') {
+        resolve(raw);
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 640;
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round((img.width || maxDim) * scale));
+          canvas.height = Math.max(1, Math.round((img.height || maxDim) * scale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(raw);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.72) || raw);
+        } catch {
+          resolve(raw);
+        }
+      };
+      img.onerror = () => resolve(raw);
+      img.src = raw;
+    };
     reader.onerror = () => resolve('');
     reader.readAsDataURL(file);
   });
@@ -226,7 +253,7 @@ function classifyText(text: string): { category: string; severity: string } {
   const t = text.toLowerCase();
   let category = 'other';
   if (/(pothole|road|crack|pavement|asphalt|highway|street)/.test(t)) category = 'road_damage';
-  else if (/(garbage|trash|waste|litter|dump|smell|sanitation|bin)/.test(t)) category = 'garbage_sanitation';
+  else if (/(garbage|trash|waste|litter|dump|smell|sanitation|bin|food|rotten|stink|breath|filth|rubbish|debris|stench|dirty|spillage)/.test(t)) category = 'garbage_sanitation';
   else if (/(light|lamp|pole|wire|shock|spark|electric|power|transformer)/.test(t)) category = 'streetlight_electrical';
   else if (/(water|pipe|leak|tap|supply|drinking|burst)/.test(t)) category = 'water_supply';
   else if (/(drain|flood|sewer|clog|waterlogging|overflow|rain)/.test(t)) category = 'drainage_flooding';
@@ -311,12 +338,13 @@ function normIncident(i: any) {
 export const api = {
   async login(email: string, password: string) {
     if (MOCK) {
-      const role = email.startsWith('admin') ? 'Admin' : email.startsWith('dep') ? 'Department' : 'Citizen';
-      localStorage.setItem('up_token', 'mock');
-      return wait({ email, full_name: email.split('@')[0], role });
+      const clean = email.trim().toLowerCase();
+      const role = clean.startsWith('admin') ? 'Admin' : clean.startsWith('dep') ? 'Department' : 'Citizen';
+      setAuthItem('up_token', 'mock');
+      return wait({ email: clean || 'citizen@urbanpulse.local', full_name: (clean || 'citizen').split('@')[0], role });
     }
     const { data } = await http.post('/auth/login', { email, password });
-    localStorage.setItem('up_token', data.access_token);
+    setAuthItem('up_token', data.access_token);
     return (await http.get('/auth/me')).data;
   },
 
@@ -428,8 +456,9 @@ export const api = {
   async track(id: string) {
     if (MOCK) {
       store = loadStore();
+      const targetId = id.trim().toLowerCase();
       for (const inc of store.incidents) {
-        const rep = (inc.reports || []).find((r: any) => r.id === id);
+        const rep = (inc.reports || []).find((r: any) => String(r.id || '').toLowerCase() === targetId);
         if (rep) {
           return wait({
             ...rep,
@@ -456,6 +485,7 @@ export const api = {
           incident_id: inc.id,
           incident_status: inc.status,
           status: r.status === 'duplicate_pending_review' ? r.status : inc.status,
+          photos: r.photos?.length ? r.photos : inc.photos || [],
         }))
       );
       if (q && q.trim()) {
@@ -509,13 +539,13 @@ export const api = {
       store = loadStore();
       const i = store.incidents.find((x) => x.id === id);
       if (i) {
-        i.severity = b.severity;
-        i.category = b.category;
+        i.severity = b.severity || i.severity;
+        i.category = b.category || i.category;
         i.updated_at = new Date().toISOString();
         i.admin_reviews = i.admin_reviews || [];
         i.admin_reviews.push({ id: 'rev_' + Date.now(), decision: 'override', notes: b.reason });
         (i.reports || []).forEach((r: any) => {
-          r.category = b.category;
+          r.category = i.category;
         });
         computePriority(i);
 
@@ -523,7 +553,7 @@ export const api = {
           const match = store.incidents.find(
             (cand) =>
               cand.id !== i.id &&
-              cand.category === b.category &&
+              cand.category === i.category &&
               !['resolved', 'closed'].includes(cand.status) &&
               dist(cand.location || cand, i.location || i) <= 250
           );
@@ -633,14 +663,18 @@ export const api = {
             // Split out into its own standalone incident
             i.reports.splice(idx, 1);
             rep.status = 'open';
+            const splitClass = classifyText(rep.description || '');
+            const nearSensitive = /(school|hospital|college|university|metro|station|market)/.test(
+              ((rep.description || '') + ' ' + (rep.address || i.address || '')).toLowerCase()
+            );
             const newInc = {
               id: 'inc_' + Math.random().toString(36).slice(2, 10),
               category: rep.category || i.category,
-              severity: 'Medium',
-              priority: 'medium',
+              severity: splitClass.severity,
+              priority: splitClass.severity.toLowerCase(),
               priority_score: 21,
               urgent_review_flag: false,
-              score_breakdown: { S: 18, R: 2, T: 0, L: 1, E: 0 },
+              score_breakdown: { S: 18, R: 2, T: 0, L: nearSensitive ? 15 : 3, E: 0 },
               status: 'open',
               summary_text: rep.description,
               address: rep.address || i.address,
@@ -689,8 +723,12 @@ export const api = {
           brief: 'Deploy vacuum desilting unit to clear blocked stormwater grate and inspect downstream culvert flow.',
           sources: [{ doc: 'drainage_sop.pdf', excerpt: 'Section 6.3: Surface waterlogging on commuter roads requires mechanical suction clearance.' }],
         },
+        other: {
+          brief: 'Dispatch General Administration field supervisor to inspect the site and coordinate municipal remediation within 24 hours.',
+          sources: [{ doc: 'general_sop.pdf', excerpt: 'Section 1.2: General municipal hazards require on-site verification and departmental routing within 24h.' }],
+        },
       };
-      const picked = briefs[inc?.category || 'road_damage'] || briefs.road_damage;
+      const picked = briefs[inc?.category || 'road_damage'] || briefs.other;
       return wait({
         ...picked,
         disclaimer: 'Advisory only, not municipal policy.',
@@ -702,7 +740,9 @@ export const api = {
   async analyzeCategory(text: string) {
     if (MOCK) {
       const { category } = classifyText(text);
-      return wait({ category, department: 'General Administration', fallback_used: false });
+      const department =
+        CATEGORY_DEPARTMENTS[category as keyof typeof CATEGORY_DEPARTMENTS] || 'General Administration';
+      return wait({ category, department, fallback_used: false });
     }
     return (await http.post('/analyze/category', { text })).data;
   },
@@ -720,6 +760,11 @@ export const api = {
         verdict,
         detections: [],
         reasons: [],
+        gates: {
+          authenticity: { passed: true, flags: [], metrics: {} },
+          quality: { passed: true, issues: [], metrics: {} },
+          integrity: { passed: true, flags: [] },
+        },
         scoring_weight: isPresent ? 0.05 : 0.0,
         detected_category: reportedCategory,
       });
