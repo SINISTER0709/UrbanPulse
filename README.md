@@ -1,48 +1,66 @@
 # UrbanPulse AI 🏙️⚡
-> **A Multi-Modal, Explainable Civic Grievance Triage, Geospatial Deduplication, and Municipal Decision-Support Platform**
+> **A Multi-Modal, Explainable Civic Grievance Triage, Multi-Gate Image Verification, Geospatial Deduplication, and Municipal Decision-Support Platform**
 
+[![Live Demo](https://img.shields.io/badge/GitHub%20Pages-Live%20Demo-2ea44f?style=flat&logo=github)](https://sinister0709.github.io/UrbanPulse/)
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat&logo=python&logoColor=white)](https://python.org)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-009688?style=flat&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![React](https://img.shields.io/badge/React-18.3+-61DAFB?style=flat&logo=react&logoColor=black)](https://react.dev)
 [![Vite](https://img.shields.io/badge/Vite-5.3+-646CFF?style=flat&logo=vite&logoColor=white)](https://vitejs.dev)
 [![PostGIS](https://img.shields.io/badge/PostGIS-3.4+-336791?style=flat&logo=postgresql&logoColor=white)](https://postgis.net)
-[![Pytest](https://img.shields.io/badge/Tests-23%20Passed%20(100%25)-brightgreen?style=flat&logo=pytest&logoColor=white)](https://pytest.org)
-[![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Pytest](https://img.shields.io/badge/Backend%20Tests-50%20Passed-brightgreen?style=flat&logo=pytest&logoColor=white)](https://pytest.org)
+[![Vitest](https://img.shields.io/badge/Frontend%20Tests-17%20Passed-brightgreen?style=flat&logo=vitest&logoColor=white)](https://vitest.dev)
+
+---
+
+## 🌐 Live Demo on GitHub Pages
+
+The frontend portal is configured for automatic static deployment to **GitHub Pages** via [deploy.yml](.github/workflows/deploy.yml):
+
+- **Live URL:** **https://sinister0709.github.io/UrbanPulse/**
+- **Browser Demo Mode:** Automatically activates when hosted on `*.github.io` (or built with `VITE_USE_MOCK=true`), persisting complaints, triage edits, and priority recalculations locally in `localStorage` without requiring a running Python backend.
+- **GitHub Pages Demo Sign-In:**
+  - **Citizen Portal:** Enter any non-admin email (e.g., `citizen@urbanpulse.local`) and any password.
+  - **Administrator Operations Center:** Click **Login as admin** and enter an email starting with `admin` (e.g., `admin@urbanpulse.local`) with any password.
+  - **Department View:** Sign in with an email starting with `dep` (e.g., `dep@urbanpulse.local`).
+- **One-Time GitHub Repository Setup:** Under **Settings → Pages → Build and deployment → Source**, ensure **GitHub Actions** is selected. Pushing to `main` automatically builds and deploys `frontend/dist` (with `GITHUB_PAGES=true`, `VITE_USE_MOCK=true`, and SPA `404.html` fallback).
 
 ---
 
 ## 📌 Abstract & Overview
 
-**UrbanPulse AI** is an intelligent, transparent civic grievance triage and decision-support web platform engineered to resolve systemic operational bottlenecks in municipal governance.
+**UrbanPulse AI** is an explainable civic grievance triage and decision-support web platform built to resolve systemic operational bottlenecks in municipal governance.
 
-Municipal bodies receive large volumes of informal, free-text citizen complaints across diverse civic sectors (hazardous road potholes, garbage accumulation, malfunctioning streetlights, water leakages, and flooding). Traditional civic grievance portals suffer from:
-1. **Unprioritized Backlogs:** Minor complaints take precedence over critical safety hazards.
-2. **Duplicate Load Inflation:** Multiple citizens independently reporting the same issue artificially overstate distinct problem counts.
-3. **Black-Box AI Skepticism:** Unexplainable machine-learning scores that municipal officers cannot defend or audit.
-4. **Ingestion Outages:** Submission portals freezing when downstream AI models experience high inference latency.
-
-UrbanPulse AI resolves these challenges through a modular, decoupled architecture rooted in a **Day-0 Configuration Freeze** of 6 locked civic categories, asynchronous task processing, explainable multi-factor priority scoring, and human-in-the-loop review controls.
+Municipal portals receive high volumes of unstructured free-text complaints across diverse civic issues (road potholes, garbage accumulation, streetlight/electrical hazards, water leakages, and stormwater flooding). UrbanPulse AI addresses:
+1. **Unprioritized Backlogs:** Surface critical safety hazards first using a transparent, inspectable scoring formula.
+2. **Duplicate Load Inflation:** Cluster nearby duplicate reports spatially and semantically so officials act on unique incidents.
+3. **Photo Spoofing & Low-Quality Evidence:** Filter out photos of phone/laptop screens, blurry images, and reused duplicates before live evidence contributes to priority scoring.
+4. **Black-Box AI Skepticism & Latency Outages:** Provide structured AI explanations, diagnostic camera rejection feedback, human-in-the-loop overrides, and immediate `201 Created` ingestion before asynchronous background enrichment completes.
 
 ---
 
-## 🚀 Key Features
+## 🚀 Key Features by Track
 
-* **Sub-Second, Fault-Tolerant Ingestion (< 100ms):** Immediate `201 Created` HTTP acknowledgment with `report_id` (`rpt_...`) and persistent DB storage before triggering downstream AI models.
-* **DPDP Act 2023 Compliance:** Minimal data collection policy with mandatory explicit consent enforcement.
-* **Track A — Few-Shot LLM Classification:** Llama 3 8B Instruct classifier mapping free-text complaints to locked Day-0 categories and departments with automatic JSON validation and fallback.
-* **Track B — Independent ML Severity Prediction:** N-gram TF-IDF vectorizer + Linear SVM classifier (Low, Medium, High, Critical) with zero image leakage.
-* **Track C — Optional YOLOv8 Vision Verification:** Corroborates attached citizen photos as visual evidence with a **strict 0% weight** in priority and severity scoring.
-* **Track D — Responsive Dual-Portal Frontend:** 
-  * *Citizen Portal:* Sub-45 second reporting flow, OpenStreetMap pin placement, photo upload, and live 4-stage resolution stepper.
-  * *Admin Operations Center:* 5 primary metric cards, high-priority feed, interactive Leaflet GIS map, and separate active vs. resolved triage queue.
-* **Track E — Async Backend & Audit Architecture (Stages E1 & E2):** FastAPI application with PostgreSQL + PostGIS, JWT stateless RBAC, BackgroundTasks orchestration, and comprehensive `admin_reviews` audit logging.
-* **Track F — Geospatial Deduplication, Priority & RAG:**
-  * *Spatial & Semantic Deduplication:* PostGIS 100m radius (`ST_DWithin`) combined with Sentence Transformers (`all-MiniLM-L6-v2`) cosine similarity ($\ge 0.82$).
-  * *Explainable 5-Factor Priority Formula:*
-    $$\mathbf{P = 0.40S + 0.20R + 0.15T + 0.15L + 0.10E}$$
-    with automatic **Urgent Review Flagging** for high-risk hazards (school/hospital proximity).
-  * *Hotspot Density Clustering:* DBSCAN spatial clustering identifying systemic infrastructure failure zones.
-  * *RAG SOP Action Briefs:* ChromaDB vector store retrieving municipal Standard Operating Procedures (SOPs) for administrative guidance.
+* **Fault-Tolerant Ingestion & DPDP Compliance:** Immediate `201 Created` HTTP acknowledgment (`report_id`: `rpt_...`), mandatory explicit citizen `consent=true`, JWT RBAC (`Citizen`, `Admin`, `Department`), and up to `30 MB` per image upload.
+* **Track A — Local Fine-Tuned Category Classifier + RAG Separation:**
+  * Category classification (`POST /api/analyze/category` and pipeline step) uses the fine-tuned Ollama model **`urbanpulse-classifier`** (Q8_0 GGUF Llama-3.2-3B) over Ollama's OpenAI-compatible HTTP endpoint (`http://localhost:11434/v1`) with JSON mode and keyword fallback.
+  * RAG SOP Action Brief generation (`POST /api/incidents/{id}/action-brief`) runs on **`llama3.2:3b`** (`RAG_LLM_MODEL`) retrieved with ChromaDB / municipal SOP context.
+* **Track B — Text-Only Severity Model v2:**
+  * Word TF-IDF (1–2 n-grams) + Character `char_wb` TF-IDF (3–5 n-grams) + balanced Logistic Regression (`models/severity_pipeline_v2.joblib`, `models/model_metadata_v2.json`), predicting `Low`, `Medium`, `High`, or `Critical` with zero image or category leakage.
+* **Track C — Updated Multi-Gate Vision Verification (`other_tracks/track_c_updated`):**
+  * **Gate 1 (Authenticity):** Stock COCO **`yolo11m.pt`** detection (`screen_capture_detected`, `indoor_non_civic_object`, `closeup_person_in_frame`), custom trained **`spoof_cls.pt`** (`yolo11n-cls`, 224px) real-vs-spoof classifier, backlit screen rectangle & letterbox bezel strip detectors, native `512x512` Hanning-window 2D FFT moiré check, rectangular bezel contour detection, Haar frontal face guard (when supported by the installed OpenCV build), and EXIF editing-software checks.
+  * **Gate 2 & 2b (Quality & Visibility):** `4x4` patch Laplacian sharpness (`>= 35.0`), resolution (`min 360px`), brightness/contrast checks, and minimum incident bbox area (`>= 1%`).
+  * **Gate 3 & 4 (YOLO `track_c_v2_1` `yolo11s @ 640px` + TTA):** Verifies `pothole`, `litter`, `streetlight`, `water_leak`, and `flooding` detections (`Visual Match`, `Mismatch`, `Inconclusive`).
+  * **Gate 5 (Integrity):** `64-bit` perceptual dHash near-duplicate detection (`Hamming <= 5`, persisted in `image_evidence.image_hash`) and `24h` EXIF timestamp freshness validation.
+* **Track D — Dual-Mode Citizen Portal & Admin Command Center:**
+  * **Citizen Scenario A (`Yes, I am present here`):** Locked live GPS, WebRTC camera capture, asynchronous LLM classification, and structured Track C rejection diagnostics (showing LLM category, YOLO detections, and blur/authenticity pass/fail checks).
+  * **Citizen Scenario B (`No, I am not present`):** Map search/pinning and optional gallery uploads up to `30 MB` with perceptual duplicate hashing.
+  * **Admin Operations Center:** Priority queue sorting, duplicate triage (`Confirm duplicate` / `Reject & split` with recalculated priorities), category override auto-matching nearby active incidents (`<= 250m`), internal admin shift-handoff notes, Leaflet GIS map, hotspot analytics, and RAG SOP action briefs.
+* **Track F — Geospatial Deduplication & Dual Priority Scoring:**
+  * Standard / absent reports:
+    $$P = 0.40S + 0.20R + 0.15T + 0.15L + 0.10E$$
+  * Present live-camera verified reports (`scoring_weight = 0.05`):
+    $$P = 0.39S + 0.20R + 0.13T + 0.13L + 0.10E + 0.05I$$
+  * Spatial + S-BERT (`all-MiniLM-L6-v2`) duplicate clustering, GeoJSON school/hospital landmark `L`-factor escalation, dynamic time-open (`T`) recalculation, and DBSCAN hotspot clustering.
 
 ---
 
@@ -51,37 +69,37 @@ UrbanPulse AI resolves these challenges through a modular, decoupled architectur
 ```mermaid
 flowchart TD
     subgraph Clients["Presentation Layer (React 18 + Vite)"]
-        CP[Citizen Portal - Mobile Web]
-        AD[Admin Operations Center]
-        GIS[Leaflet GIS Map & Analytics]
+        CP["Citizen Portal (Scenario A Camera / Scenario B Pin)"]
+        AD["Admin Operations Center (Queue, Triage, Override)"]
+        GIS["Leaflet GIS Map & Hotspot Analytics"]
     end
 
-    subgraph Gateway["Gateway & Security Tier (FastAPI)"]
-        AUTH[JWT RBAC & Password Hashing]
-        INGEST[Multipart Ingestion Endpoint]
-        SYNC_DB[(PostGIS / SQLite DB)]
+    subgraph Gateway["Gateway & Storage Tier (FastAPI + PostGIS / SQLite)"]
+        AUTH["JWT RBAC & Password Hashing"]
+        INGEST["Multipart Ingestion + Image Hash"]
+        EV["/api/evidence/analyze (Gates 1-5)"]
+        SYNC_DB[("PostGIS / SQLite DB")]
     end
 
-    subgraph AsyncWorker["Asynchronous Orchestration Tier"]
-        BG[FastAPI BackgroundTasks Orchestrator]
-        A[Track A: Llama 3 LLM Classifier]
-        B[Track B: TF-IDF + SVM Severity Model]
-        C[Track C: YOLOv8 Image Verification]
-        F1[Track F: S-BERT Duplicate Matcher]
-        F2[Track F: 5-Factor Priority Engine]
-        F3[Track F: DBSCAN Hotspots]
-        F4[Track F: ChromaDB RAG SOP Briefs]
+    subgraph AsyncWorker["AI & Triage Services"]
+        BG["Background Pipeline Orchestrator"]
+        A["Track A: urbanpulse-classifier (Ollama)"]
+        B["Track B: TF-IDF + LogisticRegression v2"]
+        C["Track C: yolo11m + spoof_cls + track_c_v2_1"]
+        F1["Track F: S-BERT + Spatial Deduplication"]
+        F2["Track F: Dual-Mode Priority Engine"]
+        F4["Track F: ChromaDB + llama3.2:3b RAG Briefs"]
     end
 
-    CP -->|1. Submit Complaint (GPS, text, photo, consent)| INGEST
-    INGEST -->|2. Instant Persistent Store| SYNC_DB
-    INGEST -->|3. Synchronous 201 Created ACK| CP
-    INGEST -->|4. Trigger Async Pipeline| BG
-    
+    CP -->|"1. Live Evidence Pre-Check"| EV
+    EV --> C
+    CP -->|"2. Submit Complaint (GPS, text, photo, consent)"| INGEST
+    INGEST -->|"3. Immediate Persist + 201 Created ACK"| SYNC_DB
+    INGEST -->|"4. Trigger Background Pipeline"| BG
     BG --> A & B & C & F1
-    A & B & F1 --> F2
-    F2 -->|Update Incident & Audit Record| SYNC_DB
-    F4 -->|Fetch Municipal SOP Context| AD
+    A & B & C & F1 --> F2
+    F2 -->|"Update Incident & Audit Trail"| SYNC_DB
+    F4 -->|"Generate SOP Brief"| AD
     SYNC_DB --> AD & GIS
 ```
 
@@ -91,99 +109,105 @@ flowchart TD
 
 ```text
 URBANPULSE/
-├── Backend/                 # FastAPI REST API & Pipeline Services
+├── .github/workflows/
+│   └── deploy.yml                   # GitHub Actions workflow for GitHub Pages (main)
+├── Backend/                         # FastAPI REST API, ORM models & AI services
 │   ├── app/
-│   │   ├── api/            # API Routers (auth, complaints, incidents, analytics)
-│   │   ├── models/         # SQLAlchemy ORM Models (Report, Incident, User, etc.)
-│   │   ├── schemas/        # Pydantic Schemas for Requests and Responses
-│   │   ├── services/       # Pipeline Orchestration, LLM client, ML pipelines
-│   │   ├── config.py       # Pydantic Settings & Day-0 Freeze Config
-│   │   └── main.py         # FastAPI App Entrypoint & Static Uploads Mount
-│   ├── tests/              # 23 Automated Pytest Integration & Unit Tests
-│   ├── Dockerfile          # Containerized backend packaging
-│   ├── docker-compose.yml  # Docker multi-service stack with PostgreSQL/PostGIS
-│   └── requirements.txt    # Python dependencies
-├── frontend/                # React 18 + Vite + Tailwind Citizen & Admin App
+│   │   ├── api/                     # auth, complaints, config, analyze, evidence, incidents, analytics
+│   │   ├── core/                    # security, rbac, upload_validation, shared_config
+│   │   ├── db/                      # session, init_db
+│   │   ├── models/                  # SQLAlchemy ORM models (Report, Incident, ImageEvidence, etc.)
+│   │   ├── schemas/                 # Pydantic request/response schemas
+│   │   ├── services/                # pipeline, llm_client, ml_severity, image_gates, yolo_evidence, location_risk, rag_service
+│   │   └── main.py                  # FastAPI entrypoint & static uploads mount
+│   ├── tests/                       # 50 automated Pytest unit & integration tests
+│   ├── Dockerfile                   # Containerized backend packaging
+│   ├── docker-compose.yml           # Docker stack with PostgreSQL/PostGIS
+│   └── requirements.txt             # Python dependencies
+├── frontend/                        # React 18 + Vite + Tailwind + Vitest web application
 │   ├── src/
-│   │   ├── components/     # Shell, Navigation, Actions Modals, Leaflet MapView
-│   │   ├── pages/          # Overview, Queue, Detail, Report, Track, Login
-│   │   ├── api/            # Typed Client API wrappers
-│   │   └── types/          # Shared TypeScript Interfaces & Day-0 Enums
-│   └── vite.config.ts      # Proxy routing for /api and /uploads
-├── other_tracks/            # Component development trees for Tracks A, C, D, F
-├── PDF/                     # Official Capstone Evaluation Deliverables Report
-│   └── UrbanPulse_AI_Evaluation_Deliverables.pdf
-├── build_deliverables_pdf.py# Automated ReportLab PDF generator script
-├── .gitignore               # Strict exclusion of .venv, node_modules, .env, *.gguf
-└── README.md                # Project documentation
+│   │   ├── api/client.ts            # Live HTTP client + GitHub Pages localStorage mock mode
+│   │   ├── components/              # Actions, LocationSearch, Logo, MapView, Notifications, Shell, ui
+│   │   ├── context/Auth.tsx         # Role-aware auth state
+│   │   ├── pages/                   # Login, Submit, Track, Overview, Queue, Detail, Alerts, Analytics + Vitest specs
+│   │   └── types/urbanpulse.ts      # Shared TypeScript interfaces & priority factor weights
+│   └── vite.config.ts               # GitHub Pages base (/UrbanPulse/) & local dev proxy
+├── models/                          # Track B v2 severity joblib pipeline & metadata
+├── other_tracks/                    # Modular track trees (TrackA, track_b, track_c_updated, track_d, TrackF, Model)
+├── PDF/                             # Deliverables & full-stack deployment guide PDFs
+├── .env.example                     # Root environment variable template
+├── .gitignore                       # Excludes .venv, node_modules, dist, .env, *.db, *.pt, *.gguf, runtime uploads
+└── README.md                        # Project documentation
 ```
 
 ---
 
-## ⚡ Quick Start & Installation
+## ⚡ Local Full-Stack Setup
 
 ### 1. Prerequisites
-* **Python:** 3.11 or higher
-* **Node.js:** v18 or higher (with npm)
-* **Git**
+* **Python:** 3.11+
+* **Node.js:** 18+ (20 LTS recommended)
+* **Ollama:** Local runtime (`http://localhost:11434/v1`) with `urbanpulse-classifier` and `llama3.2:3b` (optional; heuristic fallback activates if unavailable).
+* **Model Weights (Local Only):** Because `.pt` and `.gguf` files exceed GitHub limits and are excluded by `.gitignore`, ensure local runs have:
+  * `other_tracks/track_c_updated/weights/best.pt` (`track_c_v2_1`) and `spoof_cls.pt`
+  * `Backend/yolo11m.pt` (auto-downloaded by Ultralytics on first online run)
+  * Ollama model registration from `other_tracks/Model/urbanpulse-llama-gguf/Modelfile`
 
-### 2. Backend Setup
+### 2. Backend Setup (`Backend/`)
 ```bash
-# Navigate to the backend directory
 cd Backend
-
-# Create and activate a virtual environment
 python -m venv .venv
-# On Windows:
+
+# Windows:
 .venv\Scripts\activate
-# On Linux/macOS:
+# Linux/macOS:
 source .venv/bin/activate
 
-# Install dependencies
 pip install -r requirements.txt
-
-# Configure environment variables
 cp .env.example .env
 
-# Initialize database tables and seed test accounts
 python init_database.py
 python seed_users.py
 
-# Launch the FastAPI application server
 uvicorn app.main:app --host 127.0.0.1 --port 8080 --reload
 ```
-* Interactive API Documentation will be accessible at: `http://127.0.0.1:8080/docs`
+* Swagger API Docs: `http://127.0.0.1:8080/docs`
 
-### 3. Frontend Setup
+### 3. Frontend Setup (`frontend/`)
 ```bash
-# In a new terminal, navigate to the frontend directory
 cd frontend
-
-# Install npm packages
 npm install
 
-# Start Vite development server
+# Local full-stack dev server (proxies /api and /uploads to 127.0.0.1:8080):
 npm run dev
+
+# Production build matching GitHub Pages deployment:
+GITHUB_PAGES=true VITE_USE_MOCK=true npm run build
 ```
 * Citizen Portal: `http://localhost:5173/`
-* Citizen Complaint Tracker: `http://localhost:5173/track`
-* Administrator Dashboard: `http://localhost:5173/admin`
+* Citizen Tracker: `http://localhost:5173/track`
+* Admin Dashboard: `http://localhost:5173/admin`
 
 ---
 
 ## 🧪 Testing & Verification
 
-The test suite covers full-stack integration, auth RBAC, fault-tolerant ingestion, ML classification, spatial deduplication, priority mathematics, and administrative override lifecycles.
-
+### Backend Automated Suite (Pytest)
 ```bash
-# Run the complete test suite
-pytest Backend/tests -v
-```
+# Track C multi-gate vision, Phase 2 workflows, and cross-track integration (30 tests):
+Backend/.venv/Scripts/pytest.exe Backend/tests/test_track_c_updated.py Backend/tests/test_phase2_workflows.py Backend/tests/test_integrated_tracks.py -v
 
-**Results:**
-```text
-======================= 23 passed in 125.35s =======================
+# Core auth, ingestion, and Stage E2 pipeline suites (20 tests):
+Backend/.venv/Scripts/pytest.exe Backend/tests/test_auth.py Backend/tests/test_complaints.py Backend/tests/test_stage_e2.py -v
 ```
+* **Observed Totals:** `30 passed` + `20 passed` = **`50 passed`** (`0 failed`).
+
+### Frontend Automated Suite (Vitest + TypeScript)
+```bash
+npm --prefix frontend test
+npx --prefix frontend tsc -p frontend/tsconfig.json --noEmit
+```
+* **Observed Totals:** **`17 passed`** across [Submit.test.tsx](frontend/src/pages/Submit.test.tsx) (`12`) and [AdminAndTrackUI.test.tsx](frontend/src/pages/AdminAndTrackUI.test.tsx) (`5`), plus clean `tsc --noEmit` and Vite production builds.
 
 ---
 
@@ -200,4 +224,4 @@ pytest Backend/tests -v
 ---
 
 ## 📄 License
-This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
+This project is licensed under the MIT License.

@@ -10,7 +10,38 @@ function Ctl(){const m=useMap();const b='w-8 h-8 grid place-items-center bg-whit
 return <div className="absolute right-2 top-1/2 -translate-y-1/2 z-[1000] flex flex-col gap-1.5"><button aria-label="Zoom in" className={b} onClick={()=>m.zoomIn()}><Plus size={16}/></button><button aria-label="Zoom out" className={b} onClick={()=>m.zoomOut()}><Minus size={16}/></button><button aria-label="Locate me" className={b} onClick={()=>m.locate({setView:true,maxZoom:15})}><LocateFixed size={16}/></button></div>}
 export const LiveMap=({items}:any)=><MapContainer center={DEFAULT_CENTER} zoom={13} zoomControl={false}>{TILE}{items.map((i:any)=><Marker key={i.id} position={[i.location?.latitude??i.latitude??28.4506,i.location?.longitude??i.longitude??77.5842]} icon={drop(LIVE_COLORS[liveState(i)])}>
 <Popup><p className="font-semibold">{CATEGORY_LABELS[i.category as keyof typeof CATEGORY_LABELS]}</p><p>Priority score: {i.priority_score}</p><Link className="text-brand font-semibold" to={'/admin/map/'+i.id}>Open ticket</Link></Popup></Marker>)}<Ctl/></MapContainer>;
-const FlyTo=({p}:any)=>{const m=useMap();useEffect(()=>{if(!m.getBounds().contains(p))m.setView(p,Math.max(m.getZoom(),15))},[p[0],p[1]]);return null};
+const FlyTo=({p,force}:any)=>{const m=useMap();useEffect(()=>{if(force||!m.getBounds().contains(p))m.setView(p,Math.max(m.getZoom(),15))},[p[0],p[1],force]);return null};
 const icon=L.divIcon({className:'',html:'<div class="pin"></div>',iconSize:[22,22],iconAnchor:[11,11]});
 const Click=({set}:any)=>{useMapEvents({click:e=>set([e.latlng.lat,e.latlng.lng])});return null};
-export const LocationPicker=({pos,set}:any)=><MapContainer center={pos} zoom={15} scrollWheelZoom={false}>{TILE}<Click set={set}/><FlyTo p={pos}/><Marker position={pos} icon={icon} draggable eventHandlers={{dragend:(e:any)=>{const p=e.target.getLatLng();set([p.lat,p.lng])}}}/></MapContainer>;
+export const LocationPicker=({pos,set,readOnly=false}:any)=>(
+  <MapContainer
+    center={pos}
+    zoom={readOnly ? 16 : 15}
+    scrollWheelZoom={false}
+    doubleClickZoom={!readOnly}
+    dragging={!readOnly}
+    touchZoom={!readOnly}
+    boxZoom={!readOnly}
+    keyboard={!readOnly}
+    zoomControl={!readOnly}
+  >
+    {TILE}
+    {!readOnly && <Click set={set} />}
+    <FlyTo p={pos} force={readOnly} />
+    <Marker
+      position={pos}
+      icon={icon}
+      draggable={!readOnly}
+      eventHandlers={
+        readOnly
+          ? undefined
+          : {
+              dragend: (e: any) => {
+                const p = e.target.getLatLng();
+                set([p.lat, p.lng]);
+              },
+            }
+      }
+    />
+  </MapContainer>
+);

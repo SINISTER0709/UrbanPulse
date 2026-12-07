@@ -53,9 +53,11 @@ export default function Queue() {
   }, [f]);
   const s = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
 
-  const sorted = [...d].sort(
-    (a, b) => +b.urgent_review_flag - +a.urgent_review_flag || b.priority_score - a.priority_score
-  );
+  const sorted = [...d].sort((a, b) => {
+    const aUrg = +(Boolean(a.urgent_review_flag) && ['open', 'triaged'].includes(a.status));
+    const bUrg = +(Boolean(b.urgent_review_flag) && ['open', 'triaged'].includes(b.status));
+    return bUrg - aUrg || b.priority_score - a.priority_score;
+  });
 
   // If status is explicitly filtered, show all matching.
   // Otherwise, split into Active vs Resolved/Closed to keep the active queue clean and uncluttered.
@@ -69,11 +71,13 @@ export default function Queue() {
 
   const Modal = m && MODALS[m.k];
 
-  const renderCard = (i: any, isResolvedSection = false) => (
+  const renderCard = (i: any, isResolvedSection = false) => {
+    const showUrgent = Boolean(i.urgent_review_flag && ['open', 'triaged'].includes(i.status));
+    return (
     <div
       key={i.id}
       className={`card p-3 transition-all ${
-        i.urgent_review_flag && !['resolved', 'closed'].includes(i.status)
+        showUrgent
           ? 'border-l-4 border-l-red-600'
           : isResolvedSection
           ? 'bg-slate-50/70 border-slate-200'
@@ -82,10 +86,10 @@ export default function Queue() {
     >
       <div className="flex flex-wrap items-center gap-3">
         <CatIcon c={i.category} />
-        <div className="flex-1 min-w-[12rem]">
+        <div className="flex-1 min-w-[11rem]">
           <Link
             to={'/admin/map/' + i.id}
-            className="font-semibold text-sm hover:underline hover:text-brand transition"
+            className="font-semibold text-sm hover:underline hover:text-brand transition break-words"
           >
             {i.summary_text}
           </Link>
@@ -94,7 +98,7 @@ export default function Queue() {
             {i.assignments?.[0]?.department_name || 'Unassigned'} · {fmt(i.created_at)}
           </p>
         </div>
-        {i.urgent_review_flag && !['resolved', 'closed'].includes(i.status) && <UrgentPill />}
+        {showUrgent && <UrgentPill />}
         <SevPill v={i.severity} />
         <StatusPill v={i.status} />
         <button
@@ -118,25 +122,26 @@ export default function Queue() {
       )}
 
       <div className="flex flex-wrap gap-2 mt-3">
-        <button className="btn-s !py-1" onClick={() => setM({ k: 'override', i })}>
+        <button className="btn-s !py-1.5 text-xs sm:text-sm" onClick={() => setM({ k: 'override', i })}>
           <ShieldAlert size={14} />
           Override
         </button>
-        <button className="btn-s !py-1" onClick={() => setM({ k: 'dups', i })}>
+        <button className="btn-s !py-1.5 text-xs sm:text-sm" onClick={() => setM({ k: 'dups', i })}>
           <Copy size={14} />
           Triage duplicates
         </button>
-        <button className="btn-s !py-1" onClick={() => setM({ k: 'assign', i })}>
+        <button className="btn-s !py-1.5 text-xs sm:text-sm" onClick={() => setM({ k: 'assign', i })}>
           <UserPlus size={14} />
           Assign
         </button>
-        <button className="btn-s !py-1" onClick={() => setM({ k: 'status', i })}>
+        <button className="btn-s !py-1.5 text-xs sm:text-sm" onClick={() => setM({ k: 'status', i })}>
           <RefreshCw size={14} />
           Update status
         </button>
       </div>
     </div>
-  );
+    );
+  };
 
   return (
     <div className="space-y-4 max-w-6xl mx-auto">
@@ -151,7 +156,7 @@ export default function Queue() {
       <div className="flex flex-wrap gap-2 items-center bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
         <select
           aria-label="Category"
-          className="inp !w-auto"
+          className="inp w-full sm:!w-auto"
           value={f.category}
           onChange={s('category')}
         >
@@ -164,7 +169,7 @@ export default function Queue() {
         </select>
         <select
           aria-label="Priority"
-          className="inp !w-auto"
+          className="inp w-full sm:!w-auto"
           value={f.priority}
           onChange={s('priority')}
         >
@@ -175,7 +180,7 @@ export default function Queue() {
         </select>
         <select
           aria-label="Status"
-          className="inp !w-auto"
+          className="inp w-full sm:!w-auto"
           value={f.status}
           onChange={s('status')}
         >
@@ -186,7 +191,7 @@ export default function Queue() {
             </option>
           ))}
         </select>
-        <label className="flex items-center gap-2 text-sm font-medium ml-2 cursor-pointer">
+        <label className="flex items-center gap-2 text-sm font-medium sm:ml-2 cursor-pointer py-1">
           <input
             type="checkbox"
             checked={f.urgent_only}

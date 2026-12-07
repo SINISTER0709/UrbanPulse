@@ -39,6 +39,7 @@ class Report(Base):
     
     # Minimal data with explicit consent
     consent: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    presence_mode: Mapped[str | None] = mapped_column(String(32), default="absent", nullable=True, index=True)
     address: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     # Spatial fields & PostGIS Point (SRID 4326)

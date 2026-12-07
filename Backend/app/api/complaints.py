@@ -5,10 +5,12 @@ from typing import Annotated, Optional, List
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Form, BackgroundTasks, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import desc
+from sqlalchemy import desc, or_
 from geoalchemy2.elements import WKTElement
 
 from app.config import settings
+from app.core.upload_validation import read_and_validate_image
+from app.services.image_gates import compute_dhash_from_bytes, find_near_duplicate_hash
 from app.api.deps import get_db, get_current_user
 from app.models.user import User
 from app.models.report import Report, generate_report_id
@@ -46,6 +48,7 @@ async def submit_complaint(
     latitude: Annotated[float | None, Form(description="Alias for lat")] = None,
     longitude: Annotated[float | None, Form(description="Alias for lng")] = None,
     address: Annotated[str | None, Form(description="Optional reverse-geocoded street address")] = None,
+    presence_mode: Annotated[str | None, Form(description="Optional citizen location presence mode: 'present' or 'absent'")] = None,
     photo: Annotated[UploadFile | None, File(description="Optional photographic evidence")] = None,
     photos: Annotated[List[UploadFile] | None, File(description="Optional multiple photographic evidence")] = None,
 ):
@@ -96,7 +99,32 @@ async def submit_complaint(
             detail="Complaint description cannot be empty."
         )
 
-    # 4. Initialize report record with Day-0 locked defaults and 'rpt_' ID
+    # 4. Validate uploaded images BEFORE persisting report (up to MAX_UPLOAD_SIZE_MB = 30 MB each)
+    all_uploads: List[UploadFile] = []
+    if photo and photo.filename:
+        all_uploads.append(photo)
+    if photos:
+        seen_names = {p.filename for p in all_uploads}
+        for p in photos:
+            if p and p.filename and p not in all_uploads and p.filename not in seen_names:
+                all_uploads.append(p)
+                seen_names.add(p.filename)
+
+    validated_files: List[tuple[UploadFile, bytes]] = []
+    for up_photo in all_uploads[:5]:
+        contents = await read_and_validate_image(up_photo)
+        if contents:
+            validated_files.append((up_photo, contents))
+
+    if presence_mode and presence_mode.strip().lower() == "present" and len(validated_files) == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="At least one captured camera photo is required when reporting from the live incident location."
+        )
+
+    normalized_presence = "present" if (presence_mode and presence_mode.strip().lower() == "present") else "absent"
+
+    # 5. Initialize report record with Day-0 locked defaults and 'rpt_' ID
     report_id = generate_report_id()
     # PostGIS WKT format: POINT(longitude latitude)
     point_geom = WKTElement(f"POINT({final_lng} {final_lat})", srid=4326)
@@ -110,6 +138,7 @@ async def submit_complaint(
         status=ReportStatus.received_pending_ai.value,
         data_source=DataSource.user_submitted.value,
         consent=True,
+        presence_mode=normalized_presence,
         address=address,
         location=point_geom,
         latitude=final_lat,
@@ -120,24 +149,35 @@ async def submit_complaint(
 
     db.add(new_report)
 
-    # 5. Persist optional photo evidence (support single and multiple photos)
-    all_uploads: List[UploadFile] = []
-    if photo and photo.filename:
-        all_uploads.append(photo)
-    if photos:
-        for p in photos:
-            if p and p.filename and p not in all_uploads:
-                all_uploads.append(p)
+    existing_hashes = {
+        row[0]
+        for row in db.query(ImageEvidence.image_hash)
+        .filter(ImageEvidence.image_hash.isnot(None))
+        .all()
+        if row[0]
+    }
+    batch_hashes: set[str] = set()
 
-    for up_photo in all_uploads[:5]:
+    # 6. Persist validated photo evidence (compute perceptual dHash; flag duplicates on manual upload)
+    for up_photo, contents in validated_files:
         try:
-            file_ext = os.path.splitext(up_photo.filename)[1]
+            file_ext = os.path.splitext(up_photo.filename or "")[1].lower() or ".jpg"
             safe_filename = f"{report_id}_{uuid.uuid4().hex[:8]}{file_ext}"
             file_destination = os.path.join(settings.UPLOAD_DIR, safe_filename)
 
-            contents = await up_photo.read()
             with open(file_destination, "wb") as f:
                 f.write(contents)
+
+            img_hash = compute_dhash_from_bytes(contents)
+            ver_status = "pending"
+            if normalized_presence != "present" and img_hash:
+                if find_near_duplicate_hash(img_hash, existing_hashes | batch_hashes, max_distance=5):
+                    ver_status = "duplicate_photo_reused"
+                    logger.warning(
+                        f"[Complaints] Duplicate manual photo hash detected for report {report_id}: {img_hash}"
+                    )
+            if img_hash:
+                batch_hashes.add(img_hash)
 
             evidence = ImageEvidence(
                 report_id=report_id,
@@ -145,13 +185,14 @@ async def submit_complaint(
                 file_name=up_photo.filename,
                 mime_type=up_photo.content_type,
                 file_size_bytes=len(contents),
-                verification_status="pending",
-                data_source="user_upload"
+                image_hash=img_hash,
+                verification_status=ver_status,
+                data_source="user_upload" if normalized_presence != "present" else "live_camera"
             )
             db.add(evidence)
         except Exception as upload_err:
-            logger.warning(f"Failed to save photographic evidence for report {report_id}: {upload_err}")
-            # Non-blocking: continue persisting the report itself
+            logger.warning(f"Failed to write photographic evidence for report {report_id}: {upload_err}")
+            # Non-blocking on disk error: continue persisting the report itself
 
     # 6. Commit to database immediately
     db.commit()
@@ -215,6 +256,7 @@ def list_complaints(
     status_filter: Optional[str] = Query(None, alias="status"),
     category: Optional[Day0Category] = Query(None),
     data_source: Optional[str] = Query(None),
+    q: Optional[str] = Query(None, description="Search by report ID, description keywords, or address"),
 ):
     """
     List complaints with RBAC scoping:
@@ -233,6 +275,15 @@ def list_complaints(
         query = query.filter(Report.category == category)
     if data_source:
         query = query.filter(Report.data_source == data_source)
+    if q and q.strip():
+        term = f"%{q.strip()}%"
+        query = query.filter(
+            or_(
+                Report.id.ilike(term),
+                Report.description.ilike(term),
+                Report.address.ilike(term),
+            )
+        )
 
     total = query.count()
     items = query.order_by(desc(Report.created_at)).offset(skip).limit(limit).all()

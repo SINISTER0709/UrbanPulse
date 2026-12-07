@@ -1,0 +1,222 @@
+{
+  "test_600": {
+    "model_tag": "v2_finetuned_zeroshot_9k",
+    "accuracy": 0.9983,
+    "macro_f1": 0.9983,
+    "json_validity_rate": 1.0,
+    "other_fallback_rate": 0.0,
+    "per_class": {
+      "road_damage": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 100
+      },
+      "garbage_sanitation": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 100
+      },
+      "streetlight_electrical": {
+        "precision": 0.9901,
+        "recall": 1.0,
+        "f1": 0.995,
+        "support": 100
+      },
+      "water_supply": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 100
+      },
+      "drainage_flooding": {
+        "precision": 1.0,
+        "recall": 0.99,
+        "f1": 0.995,
+        "support": 100
+      },
+      "other": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 100
+      }
+    },
+    "confusion_matrix_labels": [
+      "road_damage",
+      "garbage_sanitation",
+      "streetlight_electrical",
+      "water_supply",
+      "drainage_flooding",
+      "other"
+    ],
+    "confusion_matrix": [
+      [
+        100,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        100,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        100,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        100,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        1,
+        0,
+        99,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        100
+      ]
+    ],
+    "num_errors": 1,
+    "errors": [
+      {
+        "id": "DRN_0720",
+        "true": "drainage_flooding",
+        "pred": "streetlight_electrical",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"streetlight_electrical\"}",
+        "text": "Urgent escalation of complete submergence at Malviya Nagar ring road service lane, submerging a fallen live feeder cable and transformer base, creating an imminent electrocution risk."
+      }
+    ]
+  },
+  "stories_18": {
+    "model_tag": "v2_stories_18",
+    "accuracy": 1.0,
+    "macro_f1": 1.0,
+    "json_validity_rate": 1.0,
+    "other_fallback_rate": 0.0,
+    "per_class": {
+      "road_damage": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 3
+      },
+      "garbage_sanitation": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 3
+      },
+      "streetlight_electrical": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 3
+      },
+      "water_supply": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 3
+      },
+      "drainage_flooding": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 3
+      },
+      "other": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 3
+      }
+    },
+    "confusion_matrix_labels": [
+      "road_damage",
+      "garbage_sanitation",
+      "streetlight_electrical",
+      "water_supply",
+      "drainage_flooding",
+      "other"
+    ],
+    "confusion_matrix": [
+      [
+        3,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        3,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        3,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        3,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        3,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        3
+      ]
+    ],
+    "num_errors": 0,
+    "errors": []
+  }
+}

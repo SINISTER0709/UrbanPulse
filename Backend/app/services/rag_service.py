@@ -84,23 +84,23 @@ def generate_action_brief(
     """
     doc_name, excerpt, default_brief = read_sop_excerpt(category, severity)
 
-    # Attempt LLM synthesis if LLM client is available
+    # Attempt LLM synthesis using base RAG_LLM_MODEL (llama3.2:3b)
     brief_text = default_brief
     try:
         prompt = f"""You are a municipal dispatch assistant.
-Given the incident below and official SOP excerpt, write a single concise operational dispatch sentence (max 20 words).
+Given the incident below and official SOP excerpt, write 2-3 concise operational dispatch sentences.
 Incident Category: {category}
 Severity: {severity}
 Location: {location_context}
 Complaint: {summary_text or category}
 Official SOP Excerpt: {excerpt}
 
-Return ONLY the single action sentence."""
+Return ONLY the 2-3 advisory dispatch sentences."""
 
         res = rag_llm_client.chat(
             messages=[{"role": "user", "content": prompt}],
             temperature=0.0,
-            max_tokens=40,
+            max_tokens=160,
         )
         if res and len(res) > 10:
             brief_text = res.strip().strip('"')

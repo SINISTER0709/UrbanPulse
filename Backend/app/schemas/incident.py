@@ -34,6 +34,10 @@ class AssignmentRequest(BaseModel):
     due_date: Optional[datetime] = None
 
 
+class AdminNoteRequest(BaseModel):
+    notes: str = Field(..., min_length=1, description="Internal admin review/handoff note")
+
+
 class AssignmentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

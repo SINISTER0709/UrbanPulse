@@ -36,6 +36,17 @@ PRIORITY_WEIGHTS: Dict[str, float] = {
     "E": 0.10,  # Escalation history
 }
 
+# 3b. Live-Location Verified Formula Weights (+5% verified image evidence I)
+# Score = 0.39S + 0.20R + 0.13T + 0.13L + 0.10E + 0.05I
+LIVE_PRIORITY_WEIGHTS: Dict[str, float] = {
+    "S": 0.39,
+    "R": 0.20,
+    "T": 0.13,
+    "L": 0.13,
+    "E": 0.10,
+    "I": 0.05,
+}
+
 # 4. Sensitive POI Types for Location Risk (L) calculations
 SENSITIVE_POI_TYPES: List[str] = [
     "school",

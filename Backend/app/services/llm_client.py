@@ -1,19 +1,24 @@
-import os
 import json
-import re
 import logging
+import re
 from typing import Any
-from openai import OpenAI
 
-from app.core.shared_config import LOCKED_CATEGORIES, CATEGORY_DEPARTMENT_MAPPINGS
+import httpx
+from openai import OpenAI
+from pydantic import BaseModel, ValidationError
+
+from app.config import settings
+from app.core.shared_config import CATEGORY_DEPARTMENT_MAPPINGS, LOCKED_CATEGORIES
+from app.models.enums import Day0Category
 
 logger = logging.getLogger(__name__)
 
-LLM_BASE_URL = os.getenv("LLM_BASE_URL", "http://localhost:11434/v1")
-LLM_API_KEY = os.getenv("LLM_API_KEY", "ollama")
-LLM_MODEL = os.getenv("LLM_MODEL", "llama3.2:3b")
-RAG_LLM_MODEL = os.getenv("RAG_LLM_MODEL", "llama3.2:3b")
-LLM_TIMEOUT_SECONDS = float(os.getenv("LLM_TIMEOUT_SECONDS", "15"))
+LLM_BASE_URL = settings.LLM_BASE_URL
+LLM_API_KEY = settings.LLM_API_KEY
+LLM_MODEL = settings.LLM_MODEL
+LLM_USE_FEW_SHOT = settings.LLM_USE_FEW_SHOT
+RAG_LLM_MODEL = settings.RAG_LLM_MODEL
+LLM_TIMEOUT_SECONDS = float(settings.LLM_TIMEOUT_SECONDS)
 
 SYSTEM_PROMPT = """You are a civic complaint triage classifier for a municipal corporation.
 Classify each citizen complaint into EXACTLY ONE of the following 6 category keys:
@@ -25,7 +30,9 @@ Classify each citizen complaint into EXACTLY ONE of the following 6 category key
 - other: Noise, stray/rabid animals, illegal parking/encroachment, fallen dry trees (no power lines), unstable hoardings/walls, construction hazards, park maintenance.
 
 Rules:
-- If multiple issues appear, pick the PRIMARY physical hazard requiring immediate action.
+- Citizens often write long personal stories, emotional venting, or mention minor background details (weather, traffic, nearby shops). Ignore backstory and focus strictly on the PRIMARY actionable municipal hazard requiring immediate departmental dispatch.
+- If a complaint describes multiple hazards, pick the PRIMARY physical hazard.
+- If the core issue does not belong to the first 5 infrastructure categories, output "other".
 - Output ONLY valid JSON: {"category": "<one_of_the_6_keys>"} with no extra text."""
 
 FEW_SHOT_EXAMPLES: list[dict[str, str]] = [
@@ -43,7 +50,7 @@ FEW_SHOT_EXAMPLES: list[dict[str, str]] = [
     {"role": "assistant", "content": '{"category": "other"}'},
 ]
 
-# Robust keyword fallback map for when LLM inference is offline
+# Keyword fallback map for offline execution when Ollama/cloud endpoint is unreachable
 KEYWORD_HEURISTICS: list[tuple[str, list[str]]] = [
     ("road_damage", ["pothole", "cracked road", "broken road", "asphalt", "sinkhole", "footpath", "speed breaker", "pavement"]),
     ("garbage_sanitation", ["garbage", "trash", "rubbish", "waste", "dustbin", "litter", "dump", "filth", "dead animal", "smell"]),
@@ -53,8 +60,12 @@ KEYWORD_HEURISTICS: list[tuple[str, list[str]]] = [
 ]
 
 
+class LLMCategoryOutput(BaseModel):
+    category: Day0Category
+
+
 class LLMClient:
-    """Reusable OpenAI-SDK wrapper for local Ollama, Groq, or OpenRouter (Track A)."""
+    """Reusable OpenAI-SDK wrapper for local Ollama, Groq, or OpenRouter (Track A & RAG)."""
 
     def __init__(
         self,
@@ -94,8 +105,75 @@ class LLMClient:
         return (response.choices[0].message.content or "").strip()
 
 
-shared_llm_client = LLMClient(model=LLM_MODEL)
-rag_llm_client = LLMClient(model=RAG_LLM_MODEL)
+# Track A classifier client: fine-tuned local Ollama model (32-token strict JSON)
+shared_llm_client = LLMClient(
+    base_url=LLM_BASE_URL,
+    api_key=LLM_API_KEY,
+    model=LLM_MODEL,
+    timeout=LLM_TIMEOUT_SECONDS,
+)
+
+# Track F RAG client: base instruct model (long-form SOP prose)
+rag_llm_client = LLMClient(
+    base_url=LLM_BASE_URL,
+    api_key=LLM_API_KEY,
+    model=RAG_LLM_MODEL,
+    timeout=LLM_TIMEOUT_SECONDS,
+)
+
+
+def _model_matches(target: str, available_ids: list[str]) -> bool:
+    target_low = target.strip().lower()
+    for mid in available_ids:
+        low = mid.strip().lower()
+        if low == target_low or low.split(":")[0] == target_low:
+            return True
+    return False
+
+
+def check_ollama_models(timeout: float = 2.0) -> dict[str, Any]:
+    """
+    Queries GET {LLM_BASE_URL}/models to verify both the classification model
+    (urbanpulse-classifier) and RAG model (llama3.2:3b) are available.
+    """
+    base = LLM_BASE_URL.rstrip("/")
+    url = f"{base}/models"
+    info: dict[str, Any] = {
+        "llm_base_url": LLM_BASE_URL,
+        "classification_model": LLM_MODEL,
+        "rag_model": RAG_LLM_MODEL,
+        "use_few_shot": LLM_USE_FEW_SHOT,
+        "ollama_reachable": False,
+        "classification_model_ready": False,
+        "rag_model_ready": False,
+        "available_models": [],
+    }
+    try:
+        resp = httpx.get(url, timeout=timeout)
+        if resp.status_code == 200:
+            payload = resp.json()
+            ids = [str(item.get("id", "")) for item in payload.get("data", []) if item.get("id")]
+            info["ollama_reachable"] = True
+            info["available_models"] = ids
+            info["classification_model_ready"] = _model_matches(LLM_MODEL, ids)
+            info["rag_model_ready"] = _model_matches(RAG_LLM_MODEL, ids)
+
+            if not info["classification_model_ready"]:
+                logger.warning(
+                    f"[LLM Health] Classification model '{LLM_MODEL}' not found in Ollama ({url}). "
+                    "Fix: cd other_tracks/Model/urbanpulse-llama-gguf && ollama create urbanpulse-classifier -f Modelfile"
+                )
+            if not info["rag_model_ready"]:
+                logger.warning(
+                    f"[LLM Health] RAG model '{RAG_LLM_MODEL}' not found in Ollama ({url}). "
+                    f"Pull it via: ollama pull {RAG_LLM_MODEL}"
+                )
+    except Exception as exc:
+        logger.warning(
+            f"[LLM Health] Could not reach Ollama at {url} ({exc}). "
+            "Ensure Ollama is running and run: cd other_tracks/Model/urbanpulse-llama-gguf && ollama create urbanpulse-classifier -f Modelfile"
+        )
+    return info
 
 
 def _heuristic_classify(text: str) -> str:
@@ -109,20 +187,28 @@ def _heuristic_classify(text: str) -> str:
 def classify_complaint_text(
     text: str,
     client: LLMClient = shared_llm_client,
-    use_few_shot: bool = True,
+    use_few_shot: bool | None = None,
+    allow_fallback: bool = True,
 ) -> dict[str, Any]:
     """
-    Track A: Classify complaint text into one of 6 locked categories.
-    Returns: {"category": "road_damage", "department": "Public Works", "fallback_used": False}
+    Track A: Classify complaint text into one of 6 locked categories using zero-shot v2
+    on the fine-tuned Ollama model (`urbanpulse-classifier`) or few-shot on cloud fallbacks.
+    Returns: {"category": "road_damage", "department": "Public Works", "fallback_used": False, "model_used": "urbanpulse-classifier"}
     """
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-    if use_few_shot:
+    few_shot_enabled = LLM_USE_FEW_SHOT if use_few_shot is None else use_few_shot
+
+    messages: list[dict[str, str]] = [{"role": "system", "content": SYSTEM_PROMPT}]
+    if few_shot_enabled:
         messages.extend(FEW_SHOT_EXAMPLES)
     messages.append({"role": "user", "content": text.strip()})
 
     try:
-        raw = client.chat(messages=messages, temperature=0.0, max_tokens=32, json_mode=True)
-        # Parse JSON
+        raw = client.chat(
+            messages=messages,
+            temperature=0.0,
+            max_tokens=32,
+            json_mode=True,
+        )
         cleaned = raw.strip()
         try:
             payload = json.loads(cleaned)
@@ -132,20 +218,32 @@ def classify_complaint_text(
                 raise
             payload = json.loads(match.group(0))
 
-        cat = payload.get("category", "").strip().lower()
+        if isinstance(payload, dict) and isinstance(payload.get("category"), str):
+            payload["category"] = payload["category"].strip().lower()
+
+        parsed = LLMCategoryOutput.model_validate(payload)
+        cat = parsed.category.value
         if cat in LOCKED_CATEGORIES:
+            model_name = getattr(client, "default_model", LLM_MODEL) or LLM_MODEL
+            logger.info(f"[Track A] Classified complaint as '{cat}' via model='{model_name}' (few_shot={few_shot_enabled})")
             return {
                 "category": cat,
                 "department": CATEGORY_DEPARTMENT_MAPPINGS.get(cat, "General Administration"),
                 "fallback_used": False,
+                "model_used": model_name,
             }
-    except Exception as exc:
-        logger.debug(f"[LLM Classifier] LLM inference unavailable or timed out ({exc}). Using heuristic fallback.")
+    except (json.JSONDecodeError, ValidationError, KeyError, Exception) as exc:
+        logger.debug(f"[LLM Classifier] LLM inference unavailable or invalid output ({exc}). Using fallback.")
+        if not allow_fallback:
+            raise RuntimeError(f"LLM classification failed: {exc}")
 
-    # Graceful heuristic fallback
+    if not allow_fallback:
+        raise RuntimeError("LLM classification returned an invalid category.")
+
     fallback_cat = _heuristic_classify(text)
     return {
         "category": fallback_cat,
         "department": CATEGORY_DEPARTMENT_MAPPINGS.get(fallback_cat, "General Administration"),
         "fallback_used": True,
+        "model_used": "rule_heuristic_v1",
     }

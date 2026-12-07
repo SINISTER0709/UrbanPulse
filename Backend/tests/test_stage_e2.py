@@ -61,9 +61,17 @@ def test_mvp_pipeline_execution(client, citizen_token, db_session):
     assert breakdown["L"] == 15.0
     assert breakdown["E"] == 0.0
 
-    # 4. Verify department auto-assignment
+    # 4. Verify department auto-assignment and Track B v2 audit row in ai_predictions
     assert len(incident.assignments) >= 1
     assert incident.assignments[0].department_name == "Public Works"
+    from app.models.ai import AIPrediction
+    sev_pred = (
+        db_session.query(AIPrediction)
+        .filter(AIPrediction.report_id == report_id, AIPrediction.data_source == "track_b_severity")
+        .first()
+    )
+    assert sev_pred is not None
+    assert sev_pred.model_version == "v2"
 
 
 def test_admin_override_workflow(client, admin_token, citizen_token, db_session):

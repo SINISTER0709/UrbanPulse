@@ -7,6 +7,7 @@ Orchestrates asynchronous execution for:
 - Track C (Optional): Photo visual verification
 Includes isolated per-step error handling so failures never corrupt records.
 """
+import os
 import math
 import logging
 from datetime import datetime, timezone
@@ -23,7 +24,8 @@ from app.models.poi import POI
 from app.models.audit import PriorityHistory, StatusHistory
 from app.models.assignment import Assignment
 from app.models.enums import Day0Category, IncidentStatus, IncidentPriority, ReportStatus
-from app.core.shared_config import CATEGORY_DEPARTMENT_MAPPINGS, PRIORITY_WEIGHTS
+from app.core.shared_config import CATEGORY_DEPARTMENT_MAPPINGS, PRIORITY_WEIGHTS, LIVE_PRIORITY_WEIGHTS
+from app.services.location_risk import compute_location_risk
 
 logger = logging.getLogger("urbanpulse.pipeline")
 
@@ -45,10 +47,10 @@ def haversine_distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> 
 # ==============================================================================
 # STEP 1: Track A - Category Classification & Department Mapping
 # ==============================================================================
-def step_classify_category(text: str) -> Tuple[Day0Category, str, float]:
+def step_classify_category_detailed(text: str) -> Tuple[Day0Category, str, float, str]:
     """
     Classifies complaint text into one of 6 locked Day-0 categories and maps department
-    using Track A Llama / OpenAI SDK classifier with heuristic fallback.
+    using Track A fine-tuned Ollama model (`urbanpulse-classifier`) with safe fallback.
     """
     from app.services.llm_client import classify_complaint_text
     try:
@@ -56,27 +58,56 @@ def step_classify_category(text: str) -> Tuple[Day0Category, str, float]:
         cat_key = res.get("category", "other")
         category = Day0Category(cat_key) if hasattr(Day0Category, cat_key) else Day0Category.other
         dept = res.get("department", CATEGORY_DEPARTMENT_MAPPINGS.get(category.value, "General Administration"))
-        confidence = 0.90 if not res.get("fallback_used", False) else 0.80
-        return category, dept, confidence
+        fallback_used = bool(res.get("fallback_used", False))
+        model_used = str(res.get("model_used") or ("rule_heuristic_v1" if fallback_used else "urbanpulse-classifier"))
+        confidence = 0.80 if fallback_used else 0.95
+        return category, dept, confidence, model_used
     except Exception as e:
         logger.warning(f"[Pipeline] Track A category classification fallback on error: {e}")
-        return Day0Category.other, "General Administration", 0.50
+        return Day0Category.other, "General Administration", 0.50, "rule_heuristic_v1"
+
+
+def step_classify_category(text: str) -> Tuple[Day0Category, str, float]:
+    """
+    Backwards-compatible Track A wrapper returning (category, department, confidence).
+    """
+    category, dept, confidence, _ = step_classify_category_detailed(text)
+    return category, dept, confidence
 
 
 # ==============================================================================
 # STEP 2: Track B - Baseline ML Severity Estimation
 # ==============================================================================
-def step_estimate_severity(text: str) -> Tuple[str, float]:
+def step_estimate_severity_detailed(text: str) -> Dict[str, Any]:
     """
-    Estimates complaint severity using Track B TF-IDF + Scikit-learn trained model.
+    Estimates complaint severity using Track B v2 text-only model and returns full details
+    including model_version and class_probabilities for audit logging in ai_predictions.
     """
     from app.services.ml_severity import estimate_severity_text
     try:
         res = estimate_severity_text(text)
-        return res.get("severity", "Medium"), float(res.get("model_confidence", 0.85))
+        return {
+            "severity": res.get("severity", "Medium"),
+            "model_confidence": float(res.get("model_confidence", 0.85)),
+            "class_probabilities": res.get("class_probabilities", {}),
+            "model_version": str(res.get("model_version", "v2")),
+        }
     except Exception as e:
         logger.warning(f"[Pipeline] Track B severity estimation fallback on error: {e}")
-        return "Medium", 0.60
+        return {
+            "severity": "Medium",
+            "model_confidence": 0.60,
+            "class_probabilities": {},
+            "model_version": "rule_fallback",
+        }
+
+
+def step_estimate_severity(text: str) -> Tuple[str, float]:
+    """
+    Estimates complaint severity using Track B TF-IDF + Scikit-learn trained model.
+    """
+    detailed = step_estimate_severity_detailed(text)
+    return detailed["severity"], detailed["model_confidence"]
 
 
 
@@ -143,8 +174,9 @@ def step_find_or_create_incident(
 
 
 # ==============================================================================
-# STEP 4: Track F - 5-Factor Priority Scoring Engine
-# Formula (Page 4): P = 0.40S + 0.20R + 0.15T + 0.15L + 0.10E
+# STEP 4: Track F - Priority Scoring Engine (Standard 5-Factor vs Live 6-Factor)
+# Standard: P = 0.40S + 0.20R + 0.15T + 0.15L + 0.10E
+# Live (presence_mode='present'): P = 0.39S + 0.20R + 0.13T + 0.13L + 0.10E + 0.05I
 # ==============================================================================
 def step_compute_5factor_priority(
     severity: str,
@@ -153,48 +185,62 @@ def step_compute_5factor_priority(
     lat: float,
     lng: float,
     db: Session,
-    escalation_level: float = 0.0
+    escalation_level: float = 0.0,
+    presence_mode: str | None = None,
+    image_verdict: str | None = None,
+    category: Day0Category | None = None,
+    location_text: str | None = None,
 ) -> Tuple[float, Dict[str, float], bool, IncidentPriority]:
     """
-    Computes auditable 5-factor priority score P = 0.40S + 0.20R + 0.15T + 0.15L + 0.10E.
+    Computes auditable priority score:
+    - Standard / absent report: P = 0.40S + 0.20R + 0.15T + 0.15L + 0.10E
+    - Live present report:      P = 0.39S + 0.20R + 0.13T + 0.13L + 0.10E + 0.05I
+    Unifies L-factor calculation with location_risk.compute_location_risk (GeoJSON + DB POIs).
     """
+    is_live = (presence_mode or "").strip().lower() == "present"
+    w = LIVE_PRIORITY_WEIGHTS if is_live else PRIORITY_WEIGHTS
+
     # 1. Severity Factor (S) (0-100)
     severity_map = {"Critical": 100.0, "High": 75.0, "Medium": 50.0, "Low": 25.0}
     raw_s = severity_map.get(severity, 50.0)
-    score_s = round(PRIORITY_WEIGHTS["S"] * raw_s, 1)  # 0.40 * 75 = 30.0
+    score_s = round(w["S"] * raw_s, 1)
 
     # 2. Repeat / Frequency Factor (R) (0-100)
-    # MVP baseline: 1 report -> 50.0 (contribution: 0.20 * 50 = 10.0), 2+ reports -> 75 to 100
     raw_r = 50.0 if linked_report_count <= 1 else min(100.0, 50.0 + (linked_report_count - 1) * 25.0)
-    score_r = round(PRIORITY_WEIGHTS["R"] * raw_r, 1)
+    score_r = round(w["R"] * raw_r, 1)
 
     # 3. Time Decay Factor (T) (0-100)
-    # Fresh submission: 0.0
-    now = datetime.utcnow()
-    hours_old = max(0.0, (now - created_at).total_seconds() / 3600.0)
+    now = datetime.now(timezone.utc)
+    c_time = created_at if created_at.tzinfo else created_at.replace(tzinfo=timezone.utc)
+    hours_old = max(0.0, (now - c_time).total_seconds() / 3600.0)
     raw_t = min(100.0, hours_old * 2.0)
-    score_t = round(PRIORITY_WEIGHTS["T"] * raw_t, 1)
+    score_t = round(w["T"] * raw_t, 1)
 
-    # 4. Location Risk Factor (L) (0-100)
-    # Proximity check against sensitive_pois (schools, hospitals, transit hubs)
-    pois = db.query(POI).all()
-    in_sensitive_zone = False
-    for poi in pois:
-        dist = haversine_distance_m(lat, lng, poi.latitude, poi.longitude)
-        if dist <= poi.buffer_meters:
-            in_sensitive_zone = True
-            break
-
-    raw_l = 100.0 if in_sensitive_zone else 0.0
-    score_l = round(PRIORITY_WEIGHTS["L"] * raw_l, 1)  # 0.15 * 100 = 15.0
+    # 4. Location Risk Factor (L) (0-100) unified across GeoJSON + DB POIs + landmarks
+    db_pois = db.query(POI).all()
+    extra_pois = [
+        {
+            "name": poi.name,
+            "poi_type": poi.poi_type,
+            "lat": poi.latitude,
+            "lng": poi.longitude,
+            "radius_m": poi.buffer_meters,
+        }
+        for poi in db_pois
+    ]
+    raw_l, _, _ = compute_location_risk(
+        lat=lat,
+        lng=lng,
+        location_context=location_text,
+        extra_pois=extra_pois,
+    )
+    score_l = round(w["L"] * raw_l, 1)
 
     # 5. Escalation History Factor (E) (0-100)
     raw_e = min(100.0, max(0.0, escalation_level))
-    score_e = round(PRIORITY_WEIGHTS["E"] * raw_e, 1)
+    score_e = round(w["E"] * raw_e, 1)
 
-    total_priority = round(score_s + score_r + score_t + score_l + score_e, 1)
-
-    breakdown = {
+    breakdown: Dict[str, float] = {
         "S": score_s,
         "R": score_r,
         "T": score_t,
@@ -202,10 +248,24 @@ def step_compute_5factor_priority(
         "E": score_e,
     }
 
-    # Urgent review flag: Critical severity OR priority >= 75 OR sensitive school zone with High severity
+    # 6. Optional Live Image Verification Factor (I) (5% weight ONLY when presence_mode == 'present')
+    if is_live:
+        cat_val = category.value if hasattr(category, "value") else str(category or "")
+        ver = image_verdict or "Not Provided"
+        if ver == "Visual Match" or (cat_val == "other" and not ver.startswith("Flagged") and ver not in ("Not Provided", "Mismatch")):
+            raw_i = 100.0
+        elif ver == "Inconclusive":
+            raw_i = 50.0
+        else:
+            raw_i = 0.0
+        score_i = round(w["I"] * raw_i, 1)
+        breakdown["I"] = score_i
+        total_priority = round(score_s + score_r + score_t + score_l + score_e + score_i, 1)
+    else:
+        total_priority = round(score_s + score_r + score_t + score_l + score_e, 1)
+
     urgent_review = (severity == "Critical") or (total_priority >= 75.0)
 
-    # Incident Priority tier mapping
     if total_priority >= 75.0 or severity == "Critical":
         priority_enum = IncidentPriority.critical
     elif total_priority >= 50.0:
@@ -219,31 +279,70 @@ def step_compute_5factor_priority(
 
 
 # ==============================================================================
-# STEP 5: Track C - Optional Photo Verification
+# STEP 5: Track C - Photo Verification (Full Gates on Live Camera; dHash on Manual)
 # ==============================================================================
 def step_verify_photo_evidence(report: Report, category: Day0Category, db: Session) -> str:
     """
-    Evaluates photographic evidence with strict 0% weight in severity and priority scoring
-    using Track C YOLO model.
+    Evaluates photographic evidence:
+    - Scenario B (manual upload): preserves perceptual hashing duplicate check done at ingestion;
+      skips YOLO/camera gate restrictions.
+    - Scenario A (live camera present): runs multi-gate Track C verification.
     """
     from app.services.yolo_evidence import verify_image_evidence
-    evidence = db.query(ImageEvidence).filter(ImageEvidence.report_id == report.id).first()
-    if not evidence:
+
+    evidences = db.query(ImageEvidence).filter(ImageEvidence.report_id == report.id).all()
+    if not evidences:
         return "Not Provided"
 
+    if any(ev.verification_status == "duplicate_photo_reused" for ev in evidences):
+        return "Flagged - Duplicate Photo"
+
+    is_present = (getattr(report, "presence_mode", None) or "").strip().lower() == "present"
+    if not is_present:
+        for ev in evidences:
+            if ev.verification_status == "pending":
+                ev.verification_status = "Manual Upload (Hashed)"
+        return "Manual Upload (Hashed)"
+
+    primary_ev = evidences[0]
     try:
         raw_bytes = None
-        if evidence.file_path and os.path.exists(evidence.file_path):
-            with open(evidence.file_path, "rb") as f:
+        if primary_ev.file_path and os.path.exists(primary_ev.file_path):
+            with open(primary_ev.file_path, "rb") as f:
                 raw_bytes = f.read()
 
-        res = verify_image_evidence(raw_bytes, reported_category=category.value)
-        verdict = res.get("verdict", "Visual Match")
-        evidence.verification_status = verdict
-        return verdict
+        submitted_iso = report.created_at.isoformat() if report.created_at else None
+
+        res = verify_image_evidence(
+            raw_bytes,
+            reported_category=category.value,
+            submitted_at=submitted_iso,
+            recent_hashes=None,
+            run_gates=True,
+            presence_mode="present",
+            record_seen_hash=False,
+            use_seen_hashes=False,
+            check_duplicate_hash=False,
+        )
+        verdict = res.get("verdict", "Inconclusive")
+        action = res.get("action", "Accept")
+        reasons = res.get("reasons") or []
+
+        if res.get("image_hash") and not primary_ev.image_hash:
+            primary_ev.image_hash = res["image_hash"]
+
+        if action == "Flag" and reasons:
+            final_verdict = f"Flagged ({', '.join(reasons[:2])})"
+        elif category == Day0Category.other and action != "Flag":
+            final_verdict = "Accepted (Other)"
+        else:
+            final_verdict = verdict
+
+        primary_ev.verification_status = final_verdict
+        return final_verdict
     except Exception as e:
         logger.warning(f"[Pipeline] Track C verification fallback on error: {e}")
-        evidence.verification_status = "Inconclusive"
+        primary_ev.verification_status = "Inconclusive"
         return "Inconclusive"
 
 
@@ -264,25 +363,41 @@ def orchestrate_report_pipeline(report_id: str, db: Session) -> Optional[Inciden
     report.status = ReportStatus.processing.value
     db.commit()
 
-    # Step 1: Category & Department
+    # Step 1: Category & Department (Track A)
     try:
-        category, department, cat_conf = step_classify_category(report.description)
+        category, department, cat_conf, cat_model_used = step_classify_category_detailed(report.description)
         report.category = category
         db.add(AIPrediction(
             report_id=report.id,
             predicted_category=category.value,
             confidence=cat_conf,
-            model_version="rule_heuristic_v1",
-            data_source="ai_inference"
+            model_version=cat_model_used,
+            data_source="track_a_category" if cat_model_used != "rule_heuristic_v1" else "ai_inference"
         ))
     except Exception as e:
         logger.warning(f"[Pipeline Step 1 Error] Classification failed: {e}")
         category = Day0Category.other
         department = "General Administration"
 
-    # Step 2: Severity Estimation
+    # Step 2: Severity Estimation (Track B v2 text-only inference + ai_predictions audit log)
     try:
-        severity, sev_conf = step_estimate_severity(report.description)
+        sev_res = step_estimate_severity_detailed(report.description)
+        severity = sev_res["severity"]
+        sev_conf = sev_res["model_confidence"]
+        sev_map = {"Low": 25.0, "Medium": 50.0, "High": 75.0, "Critical": 100.0}
+        db.add(AIPrediction(
+            report_id=report.id,
+            predicted_category=category.value,
+            confidence=sev_conf,
+            severity_score=sev_map.get(severity, 50.0),
+            raw_response={
+                "severity": severity,
+                "class_probabilities": sev_res.get("class_probabilities", {}),
+                "model_version": sev_res.get("model_version", "v2"),
+            },
+            model_version=sev_res.get("model_version", "v2"),
+            data_source="track_b_severity",
+        ))
     except Exception as e:
         logger.warning(f"[Pipeline Step 2 Error] Severity estimation failed: {e}")
         severity, sev_conf = "Medium", 0.50
@@ -305,16 +420,29 @@ def orchestrate_report_pipeline(report_id: str, db: Session) -> Optional[Inciden
         db.rollback()
         return None
 
-    # Step 4: 5-Factor Priority Scoring
+    # Step 4: Image Evidence Verification (runs before scoring so live presence_mode gets 5% weight)
+    verdict = "Not Provided"
+    try:
+        verdict = step_verify_photo_evidence(report, category, db)
+        incident.image_verdict = verdict
+    except Exception as e:
+        logger.warning(f"[Pipeline Step 4 Error] Image verification failed: {e}")
+
+    # Step 5: Priority Scoring (5-factor standard vs 6-factor live-location with +5% image weight)
     try:
         linked_count = db.query(IncidentReport).filter(IncidentReport.incident_id == incident.id).count()
+        location_text = f"{report.description or ''} {report.address or ''}".strip()
         score, breakdown, urgent, priority_tier = step_compute_5factor_priority(
             severity=severity,
             linked_report_count=linked_count,
             created_at=incident.created_at,
             lat=incident.latitude,
             lng=incident.longitude,
-            db=db
+            db=db,
+            presence_mode=getattr(report, "presence_mode", None),
+            image_verdict=verdict,
+            category=category,
+            location_text=location_text,
         )
 
         incident.severity = severity
@@ -323,14 +451,7 @@ def orchestrate_report_pipeline(report_id: str, db: Session) -> Optional[Inciden
         incident.score_breakdown = breakdown
         incident.urgent_review_flag = urgent
     except Exception as e:
-        logger.warning(f"[Pipeline Step 4 Error] Priority scoring failed: {e}")
-
-    # Step 5: Image Evidence Verification (0% weight)
-    try:
-        verdict = step_verify_photo_evidence(report, category, db)
-        incident.image_verdict = verdict
-    except Exception as e:
-        logger.warning(f"[Pipeline Step 5 Error] Image verification failed: {e}")
+        logger.warning(f"[Pipeline Step 5 Error] Priority scoring failed: {e}")
 
     # Finalize: Create default department assignment & update report status
     try:

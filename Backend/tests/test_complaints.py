@@ -178,3 +178,82 @@ def test_locked_day0_config_endpoint(client):
     # Department mappings
     assert data["department_mappings"]["road_damage"] == "Public Works"
     assert data["department_mappings"]["garbage_sanitation"] == "Solid Waste Management"
+
+
+def test_submit_complaint_large_image_up_to_30mb_allowed(client, citizen_token):
+    """
+    Phase 1: Images larger than legacy 10 MB limit (e.g., 15 MB) up to 30 MB must succeed.
+    """
+    from app.config import settings
+    assert settings.MAX_UPLOAD_SIZE_MB == 30
+
+    large_payload = b"\xff\xd8\xff\xe0" + (b"0" * (15 * 1024 * 1024))
+    headers = {"Authorization": f"Bearer {citizen_token}"}
+    res = client.post(
+        "/api/complaints",
+        data={
+            "description": "Large pothole near main market entrance blocking vehicles.",
+            "lat": "28.4506",
+            "lng": "77.5842",
+            "consent": "true",
+        },
+        files={"photo": ("large_evidence.jpg", io.BytesIO(large_payload), "image/jpeg")},
+        headers=headers,
+    )
+    assert res.status_code == 201, res.text
+    assert res.json()["report_id"].startswith("rpt_")
+
+
+def test_submit_complaint_image_exceeding_30mb_rejected(client, citizen_token):
+    """
+    Phase 1: Images exceeding 30 MB must be rejected with HTTP 413 and clear error message.
+    """
+    oversized_payload = b"0" * (30 * 1024 * 1024 + 1024)
+    headers = {"Authorization": f"Bearer {citizen_token}"}
+    res = client.post(
+        "/api/complaints",
+        data={
+            "description": "Oversized photo test complaint description.",
+            "lat": "28.4506",
+            "lng": "77.5842",
+            "consent": "true",
+        },
+        files={"photo": ("huge.jpg", io.BytesIO(oversized_payload), "image/jpeg")},
+        headers=headers,
+    )
+    assert res.status_code == 413, res.text
+    assert "30 MB" in res.json()["detail"]
+
+
+def test_submit_complaint_invalid_file_type_rejected(client, citizen_token):
+    """
+    Phase 1: Non-image file types must be rejected with HTTP 400.
+    """
+    headers = {"Authorization": f"Bearer {citizen_token}"}
+    res = client.post(
+        "/api/complaints",
+        data={
+            "description": "Complaint with disallowed file type.",
+            "lat": "28.4506",
+            "lng": "77.5842",
+            "consent": "true",
+        },
+        files={"photo": ("malware.exe", io.BytesIO(b"MZ_test"), "application/octet-stream")},
+        headers=headers,
+    )
+    assert res.status_code == 400, res.text
+    assert "Unsupported file format" in res.json()["detail"]
+
+
+def test_evidence_analyze_rejects_oversized_30mb_image(client):
+    """
+    Phase 1: Track C /api/evidence/analyze must also reject images > 30 MB with HTTP 413.
+    """
+    oversized_payload = b"0" * (30 * 1024 * 1024 + 1024)
+    res = client.post(
+        "/api/evidence/analyze",
+        data={"reported_category": "road_damage"},
+        files={"image": ("oversized.png", io.BytesIO(oversized_payload), "image/png")},
+    )
+    assert res.status_code == 413, res.text
+    assert "30 MB" in res.json()["detail"]

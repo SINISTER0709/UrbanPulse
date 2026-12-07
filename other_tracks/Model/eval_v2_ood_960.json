@@ -1,0 +1,259 @@
+{
+  "model_tag": "v2_OOD_960_benchmark",
+  "accuracy": 0.9823,
+  "macro_f1": 0.9823,
+  "json_validity_rate": 1.0,
+  "other_fallback_rate": 0.0,
+  "per_class": {
+    "road_damage": {
+      "precision": 0.9578,
+      "recall": 0.9938,
+      "f1": 0.9755,
+      "support": 160
+    },
+    "garbage_sanitation": {
+      "precision": 0.9937,
+      "recall": 0.9875,
+      "f1": 0.9906,
+      "support": 160
+    },
+    "streetlight_electrical": {
+      "precision": 1.0,
+      "recall": 0.9625,
+      "f1": 0.9809,
+      "support": 160
+    },
+    "water_supply": {
+      "precision": 1.0,
+      "recall": 0.9875,
+      "f1": 0.9937,
+      "support": 160
+    },
+    "drainage_flooding": {
+      "precision": 0.9873,
+      "recall": 0.975,
+      "f1": 0.9811,
+      "support": 160
+    },
+    "other": {
+      "precision": 0.9576,
+      "recall": 0.9875,
+      "f1": 0.9723,
+      "support": 160
+    }
+  },
+  "confusion_matrix_labels": [
+    "road_damage",
+    "garbage_sanitation",
+    "streetlight_electrical",
+    "water_supply",
+    "drainage_flooding",
+    "other"
+  ],
+  "confusion_matrix": [
+    [
+      159,
+      0,
+      0,
+      0,
+      0,
+      1
+    ],
+    [
+      0,
+      158,
+      0,
+      0,
+      0,
+      2
+    ],
+    [
+      1,
+      1,
+      154,
+      0,
+      0,
+      4
+    ],
+    [
+      1,
+      0,
+      0,
+      158,
+      1,
+      0
+    ],
+    [
+      4,
+      0,
+      0,
+      0,
+      156,
+      0
+    ],
+    [
+      1,
+      0,
+      0,
+      0,
+      1,
+      158
+    ]
+  ],
+  "num_errors": 17,
+  "errors": [
+    {
+      "id": "CMP_0093",
+      "true": "water_supply",
+      "pred": "drainage_flooding",
+      "hard_case_type": "none",
+      "fallback_used": false,
+      "raw_output": "{\"category\": \"drainage_flooding\"}",
+      "text": "Metal cover over the roadside sluice valve chamber near the bakery rattles faintly when cars roll over."
+    },
+    {
+      "id": "CMP_0107",
+      "true": "streetlight_electrical",
+      "pred": "other",
+      "hard_case_type": "category_boundary",
+      "fallback_used": false,
+      "raw_output": "{\"category\": \"other\"}",
+      "text": "Massive tree uprooted in storm and dragged down three live 11kV power lines that are violently arcing across the road!"
+    },
+    {
+      "id": "CMP_0129",
+      "true": "water_supply",
+      "pred": "road_damage",
+      "hard_case_type": "none",
+      "fallback_used": false,
+      "raw_output": "{\"category\": \"road_damage\"}",
+      "text": "Valve pit steel lid on the quiet residential street is slightly recessed by half an inch."
+    },
+    {
+      "id": "CMP_0180",
+      "true": "drainage_flooding",
+      "pred": "road_damage",
+      "hard_case_type": "none",
+      "fallback_used": false,
+      "raw_output": "{\"category\": \"road_damage\"}",
+      "text": "Cast-iron manhole cover outside House 19 clanks softly when heavy vehicles drive over it, though it sits flush."
+    },
+    {
+      "id": "CMP_0225",
+      "true": "other",
+      "pred": "road_damage",
+      "hard_case_type": "none",
+      "fallback_used": false,
+      "raw_output": "{\"category\": \"road_damage\"}",
+      "text": "Cracked and leaning concrete boundary pillar at the main bus stand entrance shakes whenever crowds brush past."
+    },
+    {
+      "id": "CMP_0250",
+      "true": "drainage_flooding",
+      "pred": "road_damage",
+      "hard_case_type": "none",
+      "fallback_used": false,
+      "raw_output": "{\"category\": \"road_damage\"}",
+      "text": "Massive sinkhole opened straight into the roaring underground trunk sewer line in Sector 8; sucking surface floodwater and debris down rapidly!"
+    },
+    {
+      "id": "CMP_0382",
+      "true": "garbage_sanitation",
+      "pred": "other",
+      "hard_case_type": "angry_low",
+      "fallback_used": false,
+      "raw_output": "{\"category\": \"other\"}",
+      "text": "Are we living in a slum?! Dry leaves have been sitting outside our colony wall for two whole days! Send someone NOW!"
+    },
+    {
+      "id": "CMP_0433",
+      "true": "streetlight_electrical",
+      "pred": "other",
+      "hard_case_type": "none",
+      "fallback_used": false,
+      "raw_output": "{\"category\": \"other\"}",
+      "text": "Transformer fence gate in Sector 5 is broken off, allowing stray cattle to wander right next to the unit."
+    },
+    {
+      "id": "CMP_0583",
+      "true": "streetlight_electrical",
+      "pred": "garbage_sanitation",
+      "hard_case_type": "multi_issue",
+      "fallback_used": false,
+      "raw_output": "{\"category\": \"garbage_sanitation\"}",
+      "text": "Fallen live high-tension cable sparked a fire in the roadside garbage dump right beside the crowded market!"
+    },
+    {
+      "id": "CMP_0653",
+      "true": "road_damage",
+      "pred": "other",
+      "hard_case_type": "none",
+      "fallback_used": false,
+      "raw_output": "{\"category\": \"other\"}",
+      "text": "Slight depression around the roadside tree guard makes walking a bit awkward."
+    },
+    {
+      "id": "CMP_0678",
+      "true": "drainage_flooding",
+      "pred": "road_damage",
+      "hard_case_type": "none",
+      "fallback_used": false,
+      "raw_output": "{\"category\": \"road_damage\"}",
+      "text": "Manhole ring plaster around the collar has minor flaking on a low-traffic side street."
+    },
+    {
+      "id": "CMP_0770",
+      "true": "streetlight_electrical",
+      "pred": "other",
+      "hard_case_type": "calm_critical",
+      "fallback_used": false,
+      "raw_output": "{\"category\": \"other\"}",
+      "text": "Metal bus stop roof electrified by fallen live wire. One person shocked already."
+    },
+    {
+      "id": "CMP_0776",
+      "true": "garbage_sanitation",
+      "pred": "other",
+      "hard_case_type": "none",
+      "fallback_used": false,
+      "raw_output": "{\"category\": \"other\"}",
+      "text": "Dead cat lying by the roadside divider near Model Town market since yesterday morning."
+    },
+    {
+      "id": "CMP_0794",
+      "true": "other",
+      "pred": "drainage_flooding",
+      "hard_case_type": "multi_issue",
+      "fallback_used": false,
+      "raw_output": "{\"category\": \"drainage_flooding\"}",
+      "text": "Unbarricaded deep construction excavation pit beside Lane 4 is filling with rainwater and threatening the footpath edge."
+    },
+    {
+      "id": "CMP_0855",
+      "true": "streetlight_electrical",
+      "pred": "other",
+      "hard_case_type": "none",
+      "fallback_used": false,
+      "raw_output": "{\"category\": \"other\"}",
+      "text": "Low-hanging overhead service cable across Lane 8 brushes the roofs of tall delivery vans."
+    },
+    {
+      "id": "CMP_0870",
+      "true": "drainage_flooding",
+      "pred": "road_damage",
+      "hard_case_type": "none",
+      "fallback_used": false,
+      "raw_output": "{\"category\": \"road_damage\"}",
+      "text": "Roadside gully trap grill in Sector 2 is slightly crooked inside its concrete frame."
+    },
+    {
+      "id": "CMP_0943",
+      "true": "streetlight_electrical",
+      "pred": "road_damage",
+      "hard_case_type": "category_boundary",
+      "fallback_used": false,
+      "raw_output": "{\"category\": \"road_damage\"}",
+      "text": "Shattered concrete road divider knocked over a live streetlight standard whose exposed wires are crackling."
+    }
+  ]
+}

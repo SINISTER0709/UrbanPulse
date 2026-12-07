@@ -21,6 +21,21 @@ POI_RADII = {
     "market_arterial": 200.0,
 }
 
+POI_TYPE_ALIASES = {
+    "school": "school_access",
+    "school_access": "school_access",
+    "hospital": "hospital_access",
+    "hospital_access": "hospital_access",
+    "clinic": "hospital_access",
+    "transit": "transit_hub",
+    "transit_hub": "transit_hub",
+    "metro_station": "transit_hub",
+    "market": "market_arterial",
+    "market_arterial": "market_arterial",
+    "fire_station": "hospital_access",
+    "major_junction": "market_arterial",
+}
+
 LOCATION_SCORES = {
     "low_exposure": 20.0,
     "residential": 40.0,
@@ -79,34 +94,55 @@ def load_pois() -> list[dict[str, Any]]:
     return _cached_pois
 
 
+def _infer_context_from_text(location_context: str | None) -> str | None:
+    if not location_context:
+        return None
+    low = location_context.lower()
+    if any(k in low for k in ("hospital", "clinic", "medical center", "trauma", "aiims")):
+        return "hospital_access"
+    if any(k in low for k in ("school", "university", "college", "academy", "vidyalaya", "campus")):
+        return "school_access"
+    if any(k in low for k in ("metro", "railway station", "bus stand", "transit hub", "junction")):
+        return "transit_hub"
+    if any(k in low for k in ("market", "mandi", "bazaar", "commercial")):
+        return "market_arterial"
+    return None
+
+
 def compute_location_risk(
     lat: float | None = None,
     lng: float | None = None,
     location_context: str | None = None,
+    extra_pois: list[dict[str, Any]] | None = None,
 ) -> tuple[float, str, dict[str, Any] | None]:
     """
-    Computes Location Risk (L: 0-100) from POI proximity or explicit context string.
+    Computes Location Risk (L: 0-100) from unified GeoJSON + DB POIs or location context.
     Returns: (L_score, context_key, nearest_poi_dict)
     """
     if location_context and location_context in LOCATION_SCORES:
         return LOCATION_SCORES[location_context], location_context, None
 
-    if lat is None or lng is None:
-        return LOCATION_SCORES["low_exposure"], "low_exposure", None
-
-    pois = load_pois()
     matched_contexts: list[tuple[float, str, dict[str, Any]]] = []
 
-    for poi in pois:
-        dist_m = haversine_meters(lat, lng, poi["lat"], poi["lng"])
-        p_type = poi.get("poi_type", "school_access")
-        radius_m = POI_RADII.get(p_type, 250.0)
+    if lat is not None and lng is not None:
+        all_pois = list(load_pois())
+        if extra_pois:
+            all_pois.extend(extra_pois)
 
-        if dist_m <= radius_m:
-            score = LOCATION_SCORES.get(p_type, 20.0)
-            matched_contexts.append((score, p_type, {**poi, "distance_m": round(dist_m, 1)}))
+        for poi in all_pois:
+            dist_m = haversine_meters(lat, lng, poi["lat"], poi["lng"])
+            raw_type = str(poi.get("poi_type", "school_access")).lower()
+            p_type = POI_TYPE_ALIASES.get(raw_type, raw_type)
+            radius_m = float(poi.get("radius_m") or POI_RADII.get(p_type, 250.0))
+
+            if dist_m <= radius_m:
+                score = LOCATION_SCORES.get(p_type, 100.0)
+                matched_contexts.append((score, p_type, {**poi, "poi_type": p_type, "distance_m": round(dist_m, 1)}))
 
     if not matched_contexts:
+        inferred = _infer_context_from_text(location_context)
+        if inferred:
+            return LOCATION_SCORES[inferred], inferred, {"name": "Context Landmark", "poi_type": inferred}
         return LOCATION_SCORES["low_exposure"], "low_exposure", None
 
     # Pick the highest-priority matching sensitive context

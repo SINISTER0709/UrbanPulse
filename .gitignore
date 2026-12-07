@@ -32,6 +32,12 @@ dist-ssr/
 *.db
 *.db-journal
 
+# Runtime & Test Upload Artifacts
+uploads/*
+!uploads/.gitkeep
+Backend/uploads/*
+!Backend/uploads/.gitkeep
+
 # Large AI Models & Weights (exceeds GitHub 100MB limit)
 *.gguf
 *.bin

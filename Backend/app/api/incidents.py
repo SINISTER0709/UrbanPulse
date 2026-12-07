@@ -5,9 +5,11 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
-from sqlalchemy import desc
+from sqlalchemy import desc, or_
 
 from app.api.deps import get_db, get_current_user, require_admin, require_role
+from app.services.priority_engine import DAYS_TIERS, _lookup_tier
+from app.services.location_risk import haversine_meters
 from app.models.user import User
 from app.models.incident import Incident, IncidentReport, generate_incident_id
 from app.models.report import Report
@@ -15,6 +17,7 @@ from app.models.evidence import ImageEvidence
 from app.models.review import AdminReview
 from app.models.audit import PriorityHistory, StatusHistory
 from app.models.assignment import Assignment
+from app.models.action_brief import ActionBrief
 from app.models.enums import UserRole, IncidentStatus, IncidentPriority, Day0Category, ReportStatus
 from app.schemas.incident import (
     IncidentResponse,
@@ -24,15 +27,93 @@ from app.schemas.incident import (
     DuplicateDecisionRequest,
     StatusTransitionRequest,
     AssignmentRequest,
+    AdminNoteRequest,
     AssignmentResponse,
     AdminReviewResponse,
 )
 from app.schemas.report import format_utc_z, ReportDetailResponse
-from app.core.shared_config import PRIORITY_WEIGHTS, CATEGORY_DEPARTMENT_MAPPINGS
+from app.core.shared_config import PRIORITY_WEIGHTS, LIVE_PRIORITY_WEIGHTS, CATEGORY_DEPARTMENT_MAPPINGS
 
 logger = logging.getLogger("urbanpulse.api.incidents")
 
 router = APIRouter(prefix="/incidents", tags=["Incidents & Admin Override"])
+
+
+def refresh_dynamic_time_factors(db: Session, incidents: List[Incident]) -> None:
+    """
+    Recalculates ONLY the Time Open (T) factor and composite priority_score
+    on active (non-resolved, non-closed) incidents whenever the admin views/refreshes.
+    Leaves S, R, L, and E factors unchanged.
+    """
+    now = datetime.now(timezone.utc)
+    changed = False
+
+    for inc in incidents:
+        status_val = inc.status.value if hasattr(inc.status, "value") else str(inc.status)
+        if status_val in (IncidentStatus.resolved.value, IncidentStatus.closed.value):
+            continue
+        if not inc.created_at:
+            continue
+
+        c_time = inc.created_at if inc.created_at.tzinfo else inc.created_at.replace(tzinfo=timezone.utc)
+        unresolved_days = max(0.0, (now - c_time).total_seconds() / 86400.0)
+        raw_t = _lookup_tier(unresolved_days, DAYS_TIERS)
+
+        breakdown = dict(inc.score_breakdown or {"S": 0.0, "R": 0.0, "T": 0.0, "L": 0.0, "E": 0.0})
+        t_weight = LIVE_PRIORITY_WEIGHTS["T"] if "I" in breakdown else PRIORITY_WEIGHTS["T"]
+        new_t = round(t_weight * raw_t, 1)
+        old_t = float(breakdown.get("T", 0.0))
+
+        # Recalculate composite priority score keeping S, R, L, E intact
+        breakdown["T"] = new_t
+        new_score = round(sum(float(v) for v in breakdown.values()), 1)
+
+        if abs(new_t - old_t) > 1e-6 or abs(new_score - float(inc.priority_score or 0.0)) > 1e-6:
+            inc.score_breakdown = breakdown
+            inc.priority_score = new_score
+            flag_modified(inc, "score_breakdown")
+
+            sev_val = inc.severity or "Medium"
+            if sev_val == "Critical" or new_score >= 75.0:
+                inc.priority = IncidentPriority.critical
+            elif new_score >= 50.0:
+                inc.priority = IncidentPriority.high
+            elif new_score >= 30.0:
+                inc.priority = IncidentPriority.medium
+            else:
+                inc.priority = IncidentPriority.low
+
+            changed = True
+
+    if changed:
+        db.commit()
+
+
+def _recalculate_incident_volume(inc: Incident, db: Session) -> None:
+    """Recomputes Report Volume (R) & composite priority_score after linking or splitting reports."""
+    linked_count = max(1, db.query(IncidentReport).filter(IncidentReport.incident_id == inc.id).count())
+    raw_r = 50.0 if linked_count <= 1 else min(100.0, 50.0 + (linked_count - 1) * 25.0)
+    new_r = round(PRIORITY_WEIGHTS["R"] * raw_r, 1)
+
+    breakdown = dict(inc.score_breakdown or {"S": 20.0, "R": new_r, "T": 0.0, "L": 0.0, "E": 0.0})
+    breakdown["R"] = new_r
+    new_score = round(sum(float(v) for v in breakdown.values()), 1)
+
+    inc.score_breakdown = breakdown
+    inc.priority_score = new_score
+    flag_modified(inc, "score_breakdown")
+
+    sev_val = inc.severity or "Medium"
+    if sev_val == "Critical" or new_score >= 75.0:
+        inc.priority = IncidentPriority.critical
+        if inc.status in [IncidentStatus.open, IncidentStatus.triaged]:
+            inc.urgent_review_flag = True
+    elif new_score >= 50.0:
+        inc.priority = IncidentPriority.high
+    elif new_score >= 30.0:
+        inc.priority = IncidentPriority.medium
+    else:
+        inc.priority = IncidentPriority.low
 
 
 def serialize_incident_response(inc: Incident, db: Session) -> IncidentResponse:
@@ -59,12 +140,19 @@ def serialize_incident_response(inc: Incident, db: Session) -> IncidentResponse:
             reviewer_user_id=rev.reviewer_user_id,
             reviewed_at=format_utc_z(rev.reviewed_at),
         )
-        for rev in inc.admin_reviews
+        for rev in sorted(inc.admin_reviews, key=lambda x: x.reviewed_at or datetime.min)
     ] if inc.admin_reviews else []
 
     report_links = db.query(IncidentReport).filter(IncidentReport.incident_id == inc.id).all()
     rep_ids = [rl.report_id for rl in report_links]
-    reports_data = db.query(Report).filter(Report.id.in_(rep_ids)).all() if rep_ids else []
+    reports_data = (
+        db.query(Report)
+        .filter(Report.id.in_(rep_ids))
+        .order_by(Report.created_at.asc(), Report.id.asc())
+        .all()
+        if rep_ids
+        else []
+    )
     r_list = [
         ReportDetailResponse(
             id=r.id,
@@ -130,7 +218,15 @@ def list_incidents(
 ):
     """
     List incidents with multi-factor filtering, priority sorting, and urgent-review flags.
+    Recalculates the dynamic Time Open (T) factor for active incidents on every fetch.
     """
+    active_incidents = (
+        db.query(Incident)
+        .filter(~Incident.status.in_([IncidentStatus.resolved, IncidentStatus.closed]))
+        .all()
+    )
+    refresh_dynamic_time_factors(db, active_incidents)
+
     query = db.query(Incident)
     if status:
         query = query.filter(Incident.status == status)
@@ -164,10 +260,13 @@ def get_incident(
             detail=f"Incident '{incident_id}' not found."
         )
 
+    refresh_dynamic_time_factors(db, [inc])
+
     linked_reports_data = (
         db.query(Report)
         .join(IncidentReport, Report.id == IncidentReport.report_id)
         .filter(IncidentReport.incident_id == inc.id)
+        .order_by(Report.created_at.asc(), Report.id.asc())
         .all()
     )
 
@@ -182,7 +281,10 @@ def get_incident(
             data_source=r.data_source,
             latitude=r.latitude,
             longitude=r.longitude,
+            address=r.address,
             consent=r.consent,
+            incident_id=r.incident_id or inc.id,
+            photos=[f"/uploads/{os.path.basename(ev.file_path)}" for ev in r.image_evidence if ev.file_path],
             created_at=format_utc_z(r.created_at),
             updated_at=format_utc_z(r.updated_at),
         )
@@ -214,6 +316,8 @@ def admin_override_incident(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Incident '{incident_id}' not found."
         )
+
+    refresh_dynamic_time_factors(db, [inc])
 
     old_priority_val = inc.priority.value if hasattr(inc.priority, "value") else str(inc.priority)
     old_severity = inc.severity
@@ -257,14 +361,14 @@ def admin_override_incident(
                 synchronize_session=False
             )
 
-    # 3. Apply Severity override & recalculate 5-factor priority score
+    # 3. Apply Severity override & recalculate priority score
     if override_data.severity:
         inc.severity = override_data.severity
         severity_map = {"Critical": 100.0, "High": 75.0, "Medium": 50.0, "Low": 25.0}
         raw_s = severity_map.get(override_data.severity, 75.0)
-        new_s_score = round(PRIORITY_WEIGHTS["S"] * raw_s, 1)
-
         new_breakdown = dict(inc.score_breakdown or {"S": 30.0, "R": 10.0, "T": 0.0, "L": 15.0, "E": 0.0})
+        s_weight = LIVE_PRIORITY_WEIGHTS["S"] if "I" in new_breakdown else PRIORITY_WEIGHTS["S"]
+        new_s_score = round(s_weight * raw_s, 1)
         new_breakdown["S"] = new_s_score
         
         # Calculate new total priority score
@@ -273,7 +377,8 @@ def admin_override_incident(
         flag_modified(inc, "score_breakdown")
 
         if override_data.severity == "Critical":
-            inc.urgent_review_flag = True
+            if inc.status in [IncidentStatus.open, IncidentStatus.triaged]:
+                inc.urgent_review_flag = True
             inc.priority = IncidentPriority.critical
         elif inc.priority_score >= 75.0:
             inc.priority = IncidentPriority.critical
@@ -299,6 +404,82 @@ def admin_override_incident(
         ))
 
     inc.updated_at = datetime.utcnow()
+    db.flush()
+
+    # 6. Triage duplicate detection across active queue when category was overridden
+    if override_data.category:
+        other_active = (
+            db.query(Incident)
+            .filter(
+                Incident.id != inc.id,
+                Incident.category == override_data.category,
+                Incident.status.notin_([IncidentStatus.resolved, IncidentStatus.closed]),
+            )
+            .order_by(Incident.created_at.asc(), Incident.id.asc())
+            .all()
+        )
+        best_cand: Incident | None = None
+        best_dist = float("inf")
+        for cand in other_active:
+            dist_m = haversine_meters(inc.latitude, inc.longitude, cand.latitude, cand.longitude)
+            if dist_m <= 250.0 and dist_m < best_dist:
+                best_dist = dist_m
+                best_cand = cand
+
+        if best_cand is not None:
+            moved_links = db.query(IncidentReport).filter(IncidentReport.incident_id == inc.id).all()
+            moved_rep_ids = [rl.report_id for rl in moved_links]
+            existing_target_rep_ids = {
+                rl.report_id
+                for rl in db.query(IncidentReport).filter(IncidentReport.incident_id == best_cand.id).all()
+            }
+
+            if moved_rep_ids:
+                db.query(Report).filter(Report.id.in_(moved_rep_ids)).update(
+                    {
+                        Report.incident_id: best_cand.id,
+                        Report.status: ReportStatus.duplicate_pending_review.value,
+                    },
+                    synchronize_session=False,
+                )
+                sim_score = round(max(0.70, 0.95 - (best_dist / 250.0) * 0.20), 2)
+                for rep_id in moved_rep_ids:
+                    if rep_id not in existing_target_rep_ids:
+                        db.add(IncidentReport(
+                            incident_id=best_cand.id,
+                            report_id=rep_id,
+                            confidence_score=sim_score,
+                            data_source="override_category_triage",
+                        ))
+
+            db.query(IncidentReport).filter(IncidentReport.incident_id == inc.id).delete(synchronize_session=False)
+            db.query(AdminReview).filter(AdminReview.incident_id == inc.id).update(
+                {AdminReview.incident_id: best_cand.id}, synchronize_session=False
+            )
+            db.query(StatusHistory).filter(StatusHistory.incident_id == inc.id).update(
+                {StatusHistory.incident_id: best_cand.id}, synchronize_session=False
+            )
+            db.query(PriorityHistory).filter(PriorityHistory.incident_id == inc.id).update(
+                {PriorityHistory.incident_id: best_cand.id}, synchronize_session=False
+            )
+            db.query(ActionBrief).filter(ActionBrief.incident_id == inc.id).update(
+                {ActionBrief.incident_id: best_cand.id}, synchronize_session=False
+            )
+            db.query(Assignment).filter(Assignment.incident_id == inc.id).delete(synchronize_session=False)
+            db.flush()
+            db.delete(inc)
+            db.flush()
+
+            _recalculate_incident_volume(best_cand, db)
+            best_cand.updated_at = datetime.utcnow()
+            db.commit()
+            db.refresh(best_cand)
+            logger.info(
+                f"[Admin Override] Incident {incident_id} category -> {override_data.category.value}; "
+                f"queued reports into {best_cand.id} ({best_dist:.1f}m) for duplicate triage."
+            )
+            return serialize_incident_response(best_cand, db)
+
     db.commit()
     db.refresh(inc)
 
@@ -341,24 +522,47 @@ def handle_duplicate_decision(
             ))
         report.incident_id = inc.id
         report.status = "duplicate_confirmed"
+        db.flush()
+        _recalculate_incident_volume(inc, db)
     else:
-        # Reject duplicate: Remove link and create separate standalone incident
+        # Reject duplicate: prevent self-splitting an incident's sole/primary anchor report
+        existing_links = db.query(IncidentReport).filter(IncidentReport.incident_id == inc.id).all()
+        if len(existing_links) <= 1 and existing_links and existing_links[0].report_id == report.id:
+            raise HTTPException(
+                status_code=400,
+                detail="Cannot split the primary standalone report from itself."
+            )
+
+        from app.services.pipeline import (
+            step_compute_5factor_priority,
+            step_estimate_severity,
+            step_verify_photo_evidence,
+        )
+
+        # Remove link from original incident and create standalone enriched incident
         db.query(IncidentReport).filter(
             IncidentReport.incident_id == inc.id,
             IncidentReport.report_id == report.id
         ).delete()
 
+        split_cat = report.category or inc.category
+        split_severity, _ = step_estimate_severity(report.description)
+        split_dept = CATEGORY_DEPARTMENT_MAPPINGS.get(split_cat.value, "General Administration")
+        split_created_at = report.created_at or datetime.utcnow()
+
         new_inc = Incident(
             id=generate_incident_id(),
-            title=f"Split Issue: {report.description[:50]}",
+            title=f"{split_cat.value.replace('_', ' ').title()} near ({report.latitude:.4f}, {report.longitude:.4f})",
             summary_text=report.description,
-            category=report.category or inc.category,
+            category=split_cat,
             status=IncidentStatus.open,
-            severity=inc.severity,
-            priority=inc.priority,
+            severity=split_severity,
+            priority=IncidentPriority.medium,
+            priority_score=50.0,
             address=report.address,
             latitude=report.latitude,
             longitude=report.longitude,
+            created_at=split_created_at,
             data_source="duplicate_split"
         )
         db.add(new_inc)
@@ -371,6 +575,36 @@ def handle_duplicate_decision(
             confidence_score=1.0,
             data_source="duplicate_split"
         ))
+        db.add(Assignment(
+            incident_id=new_inc.id,
+            department_name=split_dept,
+            status="assigned",
+            notes=f"Auto-assigned to {split_dept} after duplicate split.",
+        ))
+        db.flush()
+
+        split_verdict = step_verify_photo_evidence(report, split_cat, db)
+        split_score, split_breakdown, split_urgent, split_priority = step_compute_5factor_priority(
+            severity=split_severity,
+            linked_report_count=1,
+            created_at=split_created_at,
+            lat=report.latitude,
+            lng=report.longitude,
+            db=db,
+            presence_mode=getattr(report, "presence_mode", None),
+            image_verdict=split_verdict,
+            category=split_cat,
+            location_text=f"{report.description or ''} {report.address or ''}".strip(),
+        )
+        new_inc.image_verdict = split_verdict
+        new_inc.priority_score = split_score
+        new_inc.score_breakdown = split_breakdown
+        new_inc.urgent_review_flag = split_urgent
+        new_inc.priority = split_priority
+        flag_modified(new_inc, "score_breakdown")
+
+        db.flush()
+        _recalculate_incident_volume(inc, db)
 
     db.add(AdminReview(
         incident_id=inc.id,
@@ -403,8 +637,17 @@ def update_incident_status(
     new_status = status_in.status.value if hasattr(status_in.status, "value") else str(status_in.status)
 
     inc.status = status_in.status
-    if status_in.status in [IncidentStatus.resolved, IncidentStatus.closed]:
+    if status_in.status in [
+        IncidentStatus.assigned,
+        IncidentStatus.investigating,
+        IncidentStatus.in_progress,
+        IncidentStatus.resolved,
+        IncidentStatus.closed,
+    ]:
         inc.urgent_review_flag = False
+    elif status_in.status == IncidentStatus.open:
+        if inc.severity == "Critical" or float(inc.priority_score or 0.0) >= 75.0:
+            inc.urgent_review_flag = True
     inc.updated_at = datetime.utcnow()
 
     # Sync status to all linked citizen reports
@@ -451,10 +694,13 @@ def assign_incident_department(
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found.")
 
-    # If incident is open or triaged, promote status to assigned
+    # If incident is open or triaged, promote status to assigned and clear urgent review alert
     if inc.status in [IncidentStatus.open, IncidentStatus.triaged]:
         inc.status = IncidentStatus.assigned
+        inc.urgent_review_flag = False
         inc.updated_at = datetime.utcnow()
+    elif inc.status != IncidentStatus.open:
+        inc.urgent_review_flag = False
 
     assignment = Assignment(
         incident_id=inc.id,
@@ -499,11 +745,54 @@ def generate_incident_action_brief(
     cat_val = inc.category.value if hasattr(inc.category, "value") else str(inc.category)
     sev_val = inc.severity or "Medium"
 
+    l_score = float((inc.score_breakdown or {}).get("L", 0.0))
     return generate_action_brief(
         incident_id=inc.id,
         category=cat_val,
         severity=sev_val,
-        location_context="school_access" if inc.urgent_review_flag else "low_exposure",
+        location_context="school_access" if (l_score >= 13.0 or inc.urgent_review_flag) else "low_exposure",
         summary_text=inc.summary_text,
     )
+
+
+@router.post("/{incident_id}/notes", response_model=IncidentResponse)
+def add_incident_admin_note(
+    incident_id: str,
+    note_in: AdminNoteRequest,
+    current_user: Annotated[User, Depends(require_role([UserRole.Admin, UserRole.Department]))],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """
+    Persists an internal admin/department handoff note to AdminReview so it remains
+    visible across page reloads and shift handoffs.
+    """
+    inc = db.query(Incident).filter(Incident.id == incident_id).first()
+    if not inc:
+        raise HTTPException(status_code=404, detail=f"Incident '{incident_id}' not found.")
+
+    clean_note = note_in.notes.strip()
+    if not clean_note:
+        raise HTTPException(status_code=400, detail="Note text cannot be empty.")
+
+    primary_report_id = None
+    if inc.reports:
+        primary_report_id = inc.reports[0].id
+    else:
+        first_link = db.query(IncidentReport).filter(IncidentReport.incident_id == inc.id).first()
+        if first_link:
+            primary_report_id = first_link.report_id
+
+    review_record = AdminReview(
+        incident_id=inc.id,
+        report_id=primary_report_id,
+        reviewer_user_id=current_user.id,
+        decision="admin_note",
+        notes=clean_note,
+        data_source="admin_portal",
+    )
+    db.add(review_record)
+    inc.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(inc)
+    return serialize_incident_response(inc, db)
 

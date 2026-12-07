@@ -3,7 +3,7 @@ function Form({title,onClose,onSubmit,ok,label,children}:any){const [busy,setBus
 return <Modal title={title} onClose={onClose}>{children}{err&&<p role="alert" className="text-sm text-red-600">{err}</p>}<div className="flex justify-end gap-2 pt-1"><button className="btn-s" onClick={onClose}>Cancel</button>
 <button className="btn-p" disabled={!ok||busy} onClick={async()=>{setBusy(true);try{await onSubmit()}catch{setErr('Request failed. Please try again.');setBusy(false)}}}>{busy?'Saving…':label}</button></div></Modal>}
 export function OverrideModal({inc,onClose,onDone}:any){const [sev,setSev]=useState(inc.severity);const [cat,setCat]=useState(inc.category);const [reason,setReason]=useState('');
-return <Form title="Override AI decision" label="Apply override" onClose={onClose} ok={reason.trim().length>3} onSubmit={async()=>{await api.override(inc.id,{severity:sev,category:cat,reason});onDone()}}>
+return <Form title="Override AI decision" label="Apply override" onClose={onClose} ok={reason.trim().length>3} onSubmit={async()=>{const res=await api.override(inc.id,{severity:sev,category:cat,reason});onDone(res)}}>
 <Field label="New severity"><select className="inp" value={sev} onChange={e=>setSev(e.target.value)}>{SEVERITIES.map(s=><option key={s}>{s}</option>)}</select></Field>
 <Field label="New category"><select className="inp" value={cat} onChange={e=>setCat(e.target.value)}>{CATEGORIES.map(c=><option key={c} value={c}>{CATEGORY_LABELS[c]}</option>)}</select></Field>
 <p className="text-xs text-slate-500">Suggested department: {CATEGORY_DEPARTMENTS[cat as keyof typeof CATEGORY_DEPARTMENTS]}</p>
@@ -17,7 +17,10 @@ return <Form title="Update status" label="Update" onClose={onClose} ok={s!==inc.
 <Field label="Status"><select className="inp" value={s} onChange={e=>setS(e.target.value)}>{STATUSES.filter(x=>x!=='triaged').map(x=><option key={x} value={x}>{x.replace('_',' ')}</option>)}</select></Field>
 <Field label="Notes"><input className="inp" value={notes} onChange={e=>setNotes(e.target.value)} placeholder="e.g. Field repair team dispatched"/></Field></Form>}
 export function DuplicatesModal({inc,onClose,onDone}:any){const [d,setD]=useState<any>(null);const load=()=>api.incident(inc.id).then(setD);useEffect(()=>{load()},[]);
-const c=d?.reports?.filter((r:any,idx:number)=>r.status==='duplicate_pending_review'||(idx>0&&r.status!=='duplicate_confirmed'))||[];
+const rawList=d?.reports?.length?d.reports:d?.linked_reports||[];
+const sortedList=[...rawList].sort((a:any,b:any)=>+new Date(a.created_at)-+new Date(b.created_at)||String(a.id).localeCompare(String(b.id)));
+const anchorReport=sortedList.find((r:any)=>r.status!=='duplicate_pending_review'&&(r.description||'').trim()===(d?.summary_text||'').trim())||sortedList[0];
+const c=sortedList.filter((r:any,idx:number)=>r.id!==anchorReport?.id&&(r.status==='duplicate_pending_review'||(idx>0&&r.status!=='duplicate_confirmed')));
 const act=async(r:string,ok:boolean)=>{await api.duplicate(inc.id,{report_id:r,is_duplicate:ok});onDone();load()};
 return <Modal title="Duplicate review" wide onClose={onClose}>{!d?<p>Loading…</p>:!c.length?<p className="text-sm text-slate-600">No duplicate candidates are waiting for review.</p>:c.map((r:any)=><div key={r.id} className="border rounded-lg p-3 space-y-2">
 <div className="grid sm:grid-cols-2 gap-3 text-sm"><div className="bg-slate-50 rounded p-2"><p className="text-xs font-semibold text-slate-500">THIS INCIDENT</p><p>{d.summary_text}</p><p className="text-xs text-slate-500">{d.address?`${d.address} · `:''}{d.location?.latitude??d.latitude}, {d.location?.longitude??d.longitude} · {fmt(d.created_at)}</p></div>

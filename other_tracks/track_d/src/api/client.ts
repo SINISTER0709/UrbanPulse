@@ -239,20 +239,57 @@ function classifyText(text: string): { category: string; severity: string } {
   return { category, severity };
 }
 
-const SEV_WEIGHT: Record<string, number> = { Low: 8, Medium: 18, High: 30, Critical: 40 };
+const SEV_RAW: Record<string, number> = { Low: 20, Medium: 45, High: 75, Critical: 100 };
+
+function computeTimeContribution(createdAt: string, tWeight = 0.15): number {
+  const days = Math.max(0, (Date.now() - +new Date(createdAt)) / 864e5);
+  const rawT = days <= 0.999 ? 0 : days <= 2.999 ? 25 : days <= 5.999 ? 50 : days <= 10 ? 75 : 100;
+  return Math.round(tWeight * rawT * 10) / 10;
+}
+
+function refreshMockTimeFactors(incidents: any[]): boolean {
+  let changed = false;
+  for (const inc of incidents) {
+    if (['resolved', 'closed'].includes(inc.status) || !inc.created_at) continue;
+    const isLive = inc.score_breakdown?.I !== undefined;
+    const newT = computeTimeContribution(inc.created_at, isLive ? 0.13 : 0.15);
+    const b = { ...(inc.score_breakdown || { S: 0, R: 0, T: 0, L: 0, E: 0 }), T: newT };
+    const newScore =
+      Math.round(
+        (Number(b.S || 0) + Number(b.R || 0) + newT + Number(b.L || 0) + Number(b.E || 0) + Number(b.I || 0)) * 10
+      ) / 10;
+    if (newT !== (inc.score_breakdown?.T ?? 0) || newScore !== inc.priority_score) {
+      inc.score_breakdown = b;
+      inc.priority_score = newScore;
+      changed = true;
+    }
+  }
+  return changed;
+}
 
 function computePriority(inc: any) {
-  const S = SEV_WEIGHT[inc.severity] ?? 18;
+  const isLive = inc.presence_mode === 'present' || inc.score_breakdown?.I !== undefined;
+  const rawS = SEV_RAW[inc.severity] ?? 45;
+  const S = Math.round((isLive ? 0.39 : 0.4) * rawS * 10) / 10;
   const count = (inc.reports || []).length || 1;
-  const R = count >= 16 ? 20 : count >= 8 ? 15 : count >= 4 ? 10 : count >= 2 ? 6 : 2;
-  const T = inc.score_breakdown?.T ?? 0;
-  const L = inc.score_breakdown?.L ?? 3;
+  const rawR = count >= 16 ? 100 : count >= 8 ? 75 : count >= 4 ? 50 : count >= 2 ? 30 : 10;
+  const R = Math.round(0.2 * rawR * 10) / 10;
+  const T = inc.created_at ? computeTimeContribution(inc.created_at, isLive ? 0.13 : 0.15) : (inc.score_breakdown?.T ?? 0);
+  const L = inc.score_breakdown?.L ?? (isLive ? 2.6 : 3);
   const E = inc.score_breakdown?.E ?? 0;
-  inc.score_breakdown = { S, R, T, L, E };
-  inc.priority_score = Math.round((S + R + T + L + E) * 10) / 10;
+  if (isLive) {
+    const I = inc.score_breakdown?.I ?? ((inc.photos || []).length > 0 ? 5 : 0);
+    inc.score_breakdown = { S, R, T, L, E, I };
+    inc.priority_score = Math.round((S + R + T + L + E + I) * 10) / 10;
+  } else {
+    inc.score_breakdown = { S, R, T, L, E };
+    inc.priority_score = Math.round((S + R + T + L + E) * 10) / 10;
+  }
   inc.priority = inc.severity.toLowerCase();
-  if (!['resolved', 'closed'].includes(inc.status)) {
-    inc.urgent_review_flag = inc.severity === 'Critical' || (inc.severity === 'High' && L >= 15);
+  if (['open', 'triaged'].includes(inc.status)) {
+    inc.urgent_review_flag = inc.severity === 'Critical' || (inc.severity === 'High' && L >= (isLive ? 13 : 15));
+  } else {
+    inc.urgent_review_flag = false;
   }
 }
 
@@ -305,10 +342,11 @@ export const api = {
       const photoUrls = (await Promise.all(photoFiles.slice(0, 3).map(fileToDataUrl))).filter(Boolean);
 
       const { category, severity } = classifyText(description);
+      const isPresent = String(fd.get('presence_mode') || '').trim().toLowerCase() === 'present';
       const nearSensitive = /(school|hospital|college|university|metro|station|market)/.test(
         (description + ' ' + address).toLowerCase()
       );
-      const L = nearSensitive ? 15 : 3;
+      const L = isPresent ? (nearSensitive ? 13 : 2.6) : nearSensitive ? 15 : 3;
 
       const newReport = {
         id,
@@ -346,7 +384,10 @@ export const api = {
           priority: severity.toLowerCase(),
           priority_score: 0,
           urgent_review_flag: false,
-          score_breakdown: { S: 0, R: 2, T: 0, L, E: 0 },
+          presence_mode: isPresent ? 'present' : 'absent',
+          score_breakdown: isPresent
+            ? { S: 0, R: 2, T: 0, L, E: 0, I: photoUrls.length > 0 ? 5 : 0 }
+            : { S: 0, R: 2, T: 0, L, E: 0 },
           status: 'open',
           summary_text: description,
           address,
@@ -368,7 +409,17 @@ export const api = {
     try {
       return (await http.post('/complaints', fd)).data;
     } catch (e: any) {
-      if (e?.response?.status === 401 || !fd.has('photo')) throw e;
+      const st = e?.response?.status;
+      if (
+        st === 400 ||
+        st === 401 ||
+        st === 413 ||
+        st === 422 ||
+        fd.get('presence_mode') === 'present' ||
+        !fd.has('photo')
+      ) {
+        throw e;
+      }
       fd.delete('photo');
       return (await http.post('/complaints', fd)).data;
     }
@@ -395,10 +446,10 @@ export const api = {
     return (await http.get('/complaints/' + id)).data;
   },
 
-  async myComplaints() {
+  async myComplaints(q?: string) {
     if (MOCK) {
       store = loadStore();
-      const all = store.incidents.flatMap((inc) =>
+      let all = store.incidents.flatMap((inc) =>
         (inc.reports || []).map((r: any) => ({
           ...r,
           category: inc.category,
@@ -407,15 +458,24 @@ export const api = {
           status: r.status === 'duplicate_pending_review' ? r.status : inc.status,
         }))
       );
+      if (q && q.trim()) {
+        const term = q.trim().toLowerCase();
+        all = all.filter((item) =>
+          `${item.id} ${item.description || ''} ${item.address || ''} ${item.category || ''}`
+            .toLowerCase()
+            .includes(term)
+        );
+      }
       return wait(all.sort((a, b) => +new Date(b.created_at) - +new Date(a.created_at)));
     }
-    const res = (await http.get('/complaints')).data;
+    const res = (await http.get('/complaints', { params: q && q.trim() ? { q: q.trim() } : undefined })).data;
     return res?.items || [];
   },
 
   async incidents(p: any = {}) {
     if (MOCK) {
       store = loadStore();
+      if (refreshMockTimeFactors(store.incidents)) saveStore(store);
       return wait(
         store.incidents
           .filter(
@@ -423,7 +483,7 @@ export const api = {
               (!p.category || i.category === p.category) &&
               (!p.priority || i.priority === p.priority) &&
               (!p.status || i.status === p.status) &&
-              (!p.urgent_only || i.urgent_review_flag)
+              (!p.urgent_only || (i.urgent_review_flag && ['open', 'triaged'].includes(i.status)))
           )
           .sort((a, b) => b.priority_score - a.priority_score)
       );
@@ -437,6 +497,7 @@ export const api = {
   async incident(id: string) {
     if (MOCK) {
       store = loadStore();
+      if (refreshMockTimeFactors(store.incidents)) saveStore(store);
       return wait(structuredClone(store.incidents.find((i) => i.id === id)));
     }
     const res = (await http.get('/incidents/' + id)).data;
@@ -457,11 +518,32 @@ export const api = {
           r.category = b.category;
         });
         computePriority(i);
+
+        if (b.category) {
+          const match = store.incidents.find(
+            (cand) =>
+              cand.id !== i.id &&
+              cand.category === b.category &&
+              !['resolved', 'closed'].includes(cand.status) &&
+              dist(cand.location || cand, i.location || i) <= 250
+          );
+          if (match) {
+            const moved = (i.reports || []).map((r: any) => ({ ...r, status: 'duplicate_pending_review' }));
+            match.reports = [...(match.reports || []), ...moved];
+            match.photos = [...(match.photos || []), ...(i.photos || [])];
+            match.admin_reviews = [...(match.admin_reviews || []), ...(i.admin_reviews || [])];
+            match.updated_at = i.updated_at;
+            computePriority(match);
+            store.incidents = store.incidents.filter((x) => x.id !== i.id);
+            saveStore(store);
+            return wait(structuredClone(match));
+          }
+        }
         saveStore(store);
       }
-      return wait(1);
+      return wait(structuredClone(i));
     }
-    return http.patch(`/incidents/${id}/override`, b);
+    return normIncident((await http.patch(`/incidents/${id}/override`, b)).data);
   },
 
   async setStatus(id: string, b: any) {
@@ -471,8 +553,10 @@ export const api = {
       if (i) {
         i.status = b.status;
         i.updated_at = new Date().toISOString();
-        if (['resolved', 'closed'].includes(b.status)) {
+        if (!['open', 'triaged'].includes(b.status)) {
           i.urgent_review_flag = false;
+        }
+        if (['resolved', 'closed'].includes(b.status)) {
           i.resolved_at = i.updated_at;
         }
         if (b.notes) {
@@ -489,6 +573,28 @@ export const api = {
     return http.patch(`/incidents/${id}/status`, b);
   },
 
+  async addNote(id: string, notes: string) {
+    if (MOCK) {
+      store = loadStore();
+      const i = store.incidents.find((x) => x.id === id);
+      if (i) {
+        const now = new Date().toISOString();
+        i.admin_reviews = i.admin_reviews || [];
+        i.admin_reviews.push({
+          id: 'rev_' + Date.now(),
+          decision: 'admin_note',
+          notes,
+          reviewer_user_id: 'admin-local',
+          reviewed_at: now,
+        });
+        i.updated_at = now;
+        saveStore(store);
+      }
+      return wait(structuredClone(i));
+    }
+    return normIncident((await http.post(`/incidents/${id}/notes`, { notes })).data);
+  },
+
   async assign(id: string, b: any) {
     if (MOCK) {
       store = loadStore();
@@ -498,9 +604,12 @@ export const api = {
         i.assignments = [{ id: 'asgn_' + Date.now(), department_name: b.department_name, status: 'pending', assigned_at: now }];
         if (i.status === 'open' || i.status === 'triaged') {
           i.status = 'assigned';
+          i.urgent_review_flag = false;
           (i.reports || []).forEach((r: any) => {
             r.status = 'assigned';
           });
+        } else {
+          i.urgent_review_flag = false;
         }
         i.updated_at = now;
         saveStore(store);
@@ -588,5 +697,39 @@ export const api = {
       });
     }
     return (await http.post(`/incidents/${id}/action-brief`)).data;
+  },
+
+  async analyzeCategory(text: string) {
+    if (MOCK) {
+      const { category } = classifyText(text);
+      return wait({ category, department: 'General Administration', fallback_used: false });
+    }
+    return (await http.post('/analyze/category', { text })).data;
+  },
+
+  async analyzeEvidence(
+    file: File,
+    reportedCategory: string,
+    options?: { strict?: boolean; presenceMode?: string; submittedAt?: string }
+  ) {
+    if (MOCK) {
+      const verdict = reportedCategory === 'other' ? 'Inconclusive' : 'Visual Match';
+      const isPresent = options?.presenceMode === 'present';
+      return wait({
+        action: isPresent || verdict === 'Visual Match' ? 'Accept' : 'Flag',
+        verdict,
+        detections: [],
+        reasons: [],
+        scoring_weight: isPresent ? 0.05 : 0.0,
+        detected_category: reportedCategory,
+      });
+    }
+    const fd = new FormData();
+    fd.append('reported_category', reportedCategory);
+    fd.append('strict', options?.strict ? 'true' : 'false');
+    if (options?.presenceMode) fd.append('presence_mode', options.presenceMode);
+    if (options?.submittedAt) fd.append('submitted_at', options.submittedAt);
+    fd.append('image', file);
+    return (await http.post('/evidence/analyze', fd)).data;
   },
 };

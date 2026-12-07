@@ -18,6 +18,7 @@ class ImageEvidence(Base):
     file_name: Mapped[str] = mapped_column(String(255), nullable=False)
     mime_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
     file_size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    image_hash: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     verification_status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
 
     # Data source tag

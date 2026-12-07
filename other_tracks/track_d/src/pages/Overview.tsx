@@ -41,7 +41,7 @@ export default function Overview() {
   const hpAll = act.filter((i) => ['critical', 'high'].includes((i.priority || '').toLowerCase()));
   const hp = [...hpAll].sort((a, b) => left(a) - left(b)).slice(0, 5);
 
-  const urgentCount = d.filter((i) => i.urgent_review_flag && !['resolved', 'closed'].includes(i.status)).length;
+  const urgentCount = d.filter((i) => i.urgent_review_flag && ['open', 'triaged'].includes(i.status)).length;
   const openCount = d.filter((i) => i.status === 'open').length;
   const inProgressCount = d.filter((i) => ['in_progress', 'assigned'].includes(i.status)).length;
   const resolvedCount = d.filter((i) => ['resolved', 'closed'].includes(i.status)).length;
@@ -104,17 +104,17 @@ export default function Overview() {
 
   return (
     <div className="space-y-5 max-w-7xl mx-auto">
-      <div className="flex justify-between items-start gap-3">
+      <div className="flex flex-wrap justify-between items-start gap-3">
         <div>
-          <h1 className="text-2xl font-bold">Operations Center</h1>
+          <h1 className="text-xl sm:text-2xl font-bold">Operations Center</h1>
           <p className="text-sm text-slate-500">Here's what's happening in your city today.</p>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="card px-3 py-2 text-sm flex items-center gap-2">
+        <div className="flex items-center gap-2 ml-auto sm:ml-0">
+          <span className="card px-3 py-2 text-xs sm:text-sm flex items-center gap-2">
             <Calendar size={16} />
             {new Date().toLocaleDateString('en-IN', {
-              weekday: 'long',
-              month: 'long',
+              weekday: 'short',
+              month: 'short',
               day: 'numeric',
             })}
           </span>
@@ -124,16 +124,16 @@ export default function Overview() {
 
       {/* 5 Main Stat Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 stagger">
-        {K.map(([I, t, l, v, s]: any) => (
-          <div key={l} className="card p-4">
+        {K.map(([I, t, l, v, s]: any, idx: number) => (
+          <div key={l} className={`card p-4 ${idx === K.length - 1 ? 'col-span-2 lg:col-span-1' : ''}`}>
             <span className={`w-9 h-9 rounded-lg grid place-items-center ${t}`}>
               <I size={18} />
             </span>
             <p className="text-[11px] font-semibold tracking-wide text-slate-500 mt-2">{l}</p>
             <p className="text-2xl font-bold">{v}</p>
             <p className="text-xs text-slate-500 flex items-center gap-1 mt-1">
-              <TrendingUp size={12} />
-              {s}
+              <TrendingUp size={12} className="shrink-0" />
+              <span className="truncate">{s}</span>
             </p>
           </div>
         ))}

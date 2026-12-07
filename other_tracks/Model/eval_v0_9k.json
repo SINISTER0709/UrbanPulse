@@ -1,0 +1,825 @@
+{
+  "test_600": {
+    "model_tag": "v0_baseline_fewshot_9k",
+    "accuracy": 0.8867,
+    "macro_f1": 0.8903,
+    "json_validity_rate": 0.995,
+    "other_fallback_rate": 0.005,
+    "per_class": {
+      "road_damage": {
+        "precision": 0.9412,
+        "recall": 0.96,
+        "f1": 0.9505,
+        "support": 100
+      },
+      "garbage_sanitation": {
+        "precision": 0.9681,
+        "recall": 0.91,
+        "f1": 0.9381,
+        "support": 100
+      },
+      "streetlight_electrical": {
+        "precision": 0.8713,
+        "recall": 0.88,
+        "f1": 0.8756,
+        "support": 100
+      },
+      "water_supply": {
+        "precision": 0.9891,
+        "recall": 0.91,
+        "f1": 0.9479,
+        "support": 100
+      },
+      "drainage_flooding": {
+        "precision": 1.0,
+        "recall": 0.76,
+        "f1": 0.8636,
+        "support": 100
+      },
+      "other": {
+        "precision": 0.6667,
+        "recall": 0.9,
+        "f1": 0.766,
+        "support": 100
+      }
+    },
+    "confusion_matrix_labels": [
+      "road_damage",
+      "garbage_sanitation",
+      "streetlight_electrical",
+      "water_supply",
+      "drainage_flooding",
+      "other"
+    ],
+    "confusion_matrix": [
+      [
+        96,
+        0,
+        2,
+        0,
+        0,
+        2
+      ],
+      [
+        0,
+        91,
+        0,
+        0,
+        0,
+        9
+      ],
+      [
+        1,
+        0,
+        88,
+        0,
+        0,
+        11
+      ],
+      [
+        0,
+        0,
+        0,
+        91,
+        0,
+        9
+      ],
+      [
+        2,
+        3,
+        4,
+        1,
+        76,
+        14
+      ],
+      [
+        3,
+        0,
+        7,
+        0,
+        0,
+        90
+      ]
+    ],
+    "num_errors": 68,
+    "errors": [
+      {
+        "id": "DRN_0152",
+        "true": "drainage_flooding",
+        "pred": "other",
+        "hard_case_type": "keyword_trap",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "Not a flood at all\u2014the drain at Shastri Nagar footpath corner is totally dry, just asking if the municipality can schedule a routine pre-monsoon sweep of dry leaves."
+      },
+      {
+        "id": "DRN_0180",
+        "true": "drainage_flooding",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "Minor maintenance notice regarding routine pre-monsoon preventive inspection of the dry colony storm drain in Raj Colony (Phase 2 residential lanes)."
+      },
+      {
+        "id": "GS_0343",
+        "true": "garbage_sanitation",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "I pass through Hospital Road near hospital wall every day and unmarked chemical waste barrels bursting open and releasing pungent ammonia gas has been left unattended since early morning. Right now, families are evacuating homes due to choking chemical fumes\u2014act immediately! Please send a municipal waste crew to clean and disinfect the spot properly."
+      },
+      {
+        "id": "DRN_0994",
+        "true": "drainage_flooding",
+        "pred": "road_damage",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"road_damage\"}",
+        "text": "Minor issue: a tiny puddle near the footpath edge that dries up in 15 minutes near Gomti Nagar Pocket D."
+      },
+      {
+        "id": "DRN_0720",
+        "true": "drainage_flooding",
+        "pred": "streetlight_electrical",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"streetlight_electrical\"}",
+        "text": "Urgent escalation of complete submergence at Malviya Nagar ring road service lane, submerging a fallen live feeder cable and transformer base, creating an imminent electrocution risk."
+      },
+      {
+        "id": "ELE_0274",
+        "true": "streetlight_electrical",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "not urgent at all sir, streatlight works fine in Noida Sector 62 housing society gate just paint is peeling and posters pasted on pole."
+      },
+      {
+        "id": "GS_0770",
+        "true": "garbage_sanitation",
+        "pred": "other",
+        "hard_case_type": "multi_issue",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "There are some empty coconut shells and takeaway boxes left by the bin outside bus stop in Durgakund since yesterday, plus a slightly crooked signboard beside it."
+      },
+      {
+        "id": "DRN_0515",
+        "true": "drainage_flooding",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "Just a small upkeep request for Koramangala near park entrance: there is routine pre-monsoon cleaning of the dry colony storm drain. Everything drains fine right now, no rush."
+      },
+      {
+        "id": "ELE_0516",
+        "true": "streetlight_electrical",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "Low-priority feedback for Sohna Road (Phase 2 residential street): old coaching posters stuck on the street lamp pole. No electrical problem at all."
+      },
+      {
+        "id": "WAT_1127",
+        "true": "water_supply",
+        "pred": "other",
+        "hard_case_type": "typo_informal",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "minor request from hazratganj colony water suplay tank. society waater tank and piipes are all dry and okay, just the notice board showing wtr timings at the gate has faded out completely. kindly repaint next month."
+      },
+      {
+        "id": "ELE_1420",
+        "true": "streetlight_electrical",
+        "pred": "other",
+        "hard_case_type": "angry_low",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "RIDICULOUS!! The paint on the lamp post outside Noida Sector 62 Block B is chipped and ugly!! FIX THIS RIGHT NOW!!"
+      },
+      {
+        "id": "ELE_0663",
+        "true": "streetlight_electrical",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "Subject: Cosmetic pole maintenance at Indirapuram (internal colony lane). While there is no lighting disruption or safety concern, a slightly loose plastic cable tie holding an inactive telecom wire neatly against the pole detracts from the appearance of the park walkway. Please include this in your monthly upkeep schedule."
+      },
+      {
+        "id": "ELE_1161",
+        "true": "streetlight_electrical",
+        "pred": "road_damage",
+        "hard_case_type": "angry_low",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"road_damage\"}",
+        "text": "RIDICULOUS!! The paint on the lamp post outside Shahdara Sub-lane 6 is chipped and ugly!! FIX THIS RIGHT NOW!!"
+      },
+      {
+        "id": "DRN_0330",
+        "true": "drainage_flooding",
+        "pred": "other",
+        "hard_case_type": "angry_low",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "WORST CIVIC BODY EVER!! One drain grill tile at Crossing Republik metro exit walkway makes an annoying clanking noise whenever a car passes!! FIX IT!!"
+      },
+      {
+        "id": "RD_0911",
+        "true": "road_damage",
+        "pred": "streetlight_electrical",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"streetlight_electrical\"}",
+        "text": "Kindly inspect a detached concrete parapet barrier hanging precariously over live lanes on the elevated flyover approach in Station Road (for 3 days), demanding immediate police road closure and structural dispatch."
+      },
+      {
+        "id": "OT_0503",
+        "true": "other",
+        "pred": "streetlight_electrical",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"streetlight_electrical\"}",
+        "text": "Writing to report smouldering sparks inside an illegal firecracker godown in the dense market alley located beside busy highway lane in Shivpur, persisting just now. Everyone living nearby is stressed because lives are in immediate danger\u2014cordon the fall zone and dispatch rescue teams RIGHT NOW! Kindly take action before things escalate."
+      },
+      {
+        "id": "DRN_0893",
+        "true": "drainage_flooding",
+        "pred": "other",
+        "hard_case_type": "keyword_trap",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "my bathroom floor drain is slow inside home in Greater Noida Beta 2, does municipality clean inside house or plumber?"
+      },
+      {
+        "id": "GS_0899",
+        "true": "garbage_sanitation",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "There are discarded mattresses, broken chairs, and mixed household junk dumped illegally near bakery corner in Whitefield for 3 days, and drawing swarms of flies and stray cows onto the street."
+      },
+      {
+        "id": "DRN_0917",
+        "true": "drainage_flooding",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "Hi, this is a routine low-priority request for Knowledge Park III (Gali No. 4). There is no waterlogging or bad smell, just a tiny puddle near the footpath edge that dries up in 15 minutes. It would be great if the morning sanitation worker can sweep it off during their regular visit this week."
+      },
+      {
+        "id": "WAT_0686",
+        "true": "water_supply",
+        "pred": "other",
+        "hard_case_type": "keyword_trap",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "Clarification request: there is no municipal contamination\u2014our private kitchen RO filter cartridge inside our home in Palam Vihar needs changing; kindly confirm this is private maintenance."
+      },
+      {
+        "id": "OT_1305",
+        "true": "other",
+        "pred": "streetlight_electrical",
+        "hard_case_type": "multi_issue",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"streetlight_electrical\"}",
+        "text": "unauthorized gas cylinder shed hissing loudly massive blast danger in Block G at main bazaar gate minutes ago, trapping people under broken rubble send rescue NOW!"
+      },
+      {
+        "id": "ELE_0856",
+        "true": "streetlight_electrical",
+        "pred": "other",
+        "hard_case_type": "angry_low",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "USELESS SYSTEM!! One park pathway lamp glass cover in Faridabad NIT metro exit walkway is dusty and slightly dull!! DO SOMETHING!!"
+      },
+      {
+        "id": "DRN_0463",
+        "true": "drainage_flooding",
+        "pred": "garbage_sanitation",
+        "hard_case_type": "keyword_trap",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"garbage_sanitation\"}",
+        "text": "My flowerpot tray overflowed onto our balcony drain near Gomti Nagar ground-floor flats\u2014just checking if societies clean private balcony outlets or not."
+      },
+      {
+        "id": "OT_1256",
+        "true": "other",
+        "pred": "road_damage",
+        "hard_case_type": "multi_issue",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"road_damage\"}",
+        "text": "roadside stalls and carts grabbed full pedestrian walkway in hazratganj on market footpath since last week, plus loose builder sand spilling on road"
+      },
+      {
+        "id": "DRN_0131",
+        "true": "drainage_flooding",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "hi sir not urgent at all, near Salt Lake Sector V Phase 2 residential lanes some dry leaves and plastic wrappers have piled up on top of the corner drain mesh. water is not blocked right now because it is dry weather, just requesting the regular morning sweeper to sweep it away."
+      },
+      {
+        "id": "DRN_1075",
+        "true": "drainage_flooding",
+        "pred": "garbage_sanitation",
+        "hard_case_type": "typo_informal",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"garbage_sanitation\"}",
+        "text": "dirty black gutter water coming out non stop in kasna commercial lane for 2 days. black guter waater entering inside shops and bad smell making everyone sick, people getting sick from smell."
+      },
+      {
+        "id": "WAT_0063",
+        "true": "water_supply",
+        "pred": "other",
+        "hard_case_type": "typo_informal",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "minor request from Vaishali Sector 4 DDA flats wing C. society water tank and pipes are all dry and okay, just the notice board showing waater timings at the gate has faded out completely. kindly repaint next month."
+      },
+      {
+        "id": "DRN_0657",
+        "true": "drainage_flooding",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "Please sweep a small bit of dust and dry wrappers sitting on the drain grating at Ameerpet park entrance during morning rounds."
+      },
+      {
+        "id": "ELE_0067",
+        "true": "streetlight_electrical",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "Hi team, this is just a routine cosmetic request for Vaishali Sector 4 (parking strip). All the streetlights work fine and there are no loose wires or power cuts, just dust on the outer glass cover of a working park walkway lamp. It would look much neater if the maintenance staff could clean it during their next regular round."
+      },
+      {
+        "id": "DRN_1333",
+        "true": "drainage_flooding",
+        "pred": "road_damage",
+        "hard_case_type": "angry_low",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"road_damage\"}",
+        "text": "USELESS MUNICIPALITY!! Why is there still a tiny wet patch near the corner drain at Janakpuri park entrance?! Nobody does their job here!!"
+      },
+      {
+        "id": "GS_1047",
+        "true": "garbage_sanitation",
+        "pred": "other",
+        "hard_case_type": "multi_issue",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "two dead stray dogs rotting right beside busy footpath in Pandeypur by road divider since last week, bringing angry stray dog pack fighting over trash"
+      },
+      {
+        "id": "DRN_0975",
+        "true": "drainage_flooding",
+        "pred": "other",
+        "hard_case_type": "angry_low",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "COMPLETELY UNACCEPTABLE SERVICE!! Despite paying municipal taxes, dry leaves are still resting on a corner drain grate at Vaishali Sector 4 Pocket D!! CLEAN IT NOW!!"
+      },
+      {
+        "id": "OT_1147",
+        "true": "other",
+        "pred": "streetlight_electrical",
+        "hard_case_type": "calm_critical",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"streetlight_electrical\"}",
+        "text": "Please note smouldering sparks in illegal firecracker godown observed at the central bazaar entrance in Sarnath Road. Immediate Police and Disaster response needed."
+      },
+      {
+        "id": "ELE_0550",
+        "true": "streetlight_electrical",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "old posters stuck on streatlight pole in Prem Nagar community park pathway, looks messy"
+      },
+      {
+        "id": "OT_0441",
+        "true": "other",
+        "pred": "road_damage",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"road_damage\"}",
+        "text": "one plastic chair at bus stop has small crack outside ward office in canal road for two weeks, not urgent just routine maintenance needed"
+      },
+      {
+        "id": "OT_1351",
+        "true": "other",
+        "pred": "streetlight_electrical",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"streetlight_electrical\"}",
+        "text": "In Ward 16 (outside the commercial plaza walkway), an unauthorized pressurized LPG cylinder storage godown actively leaking gas with loud hissing is reported right now, posing an imminent threat of fatalities and requiring immediate Disaster Management cordon and Police diversion under 1 hour."
+      },
+      {
+        "id": "ELE_1272",
+        "true": "streetlight_electrical",
+        "pred": "other",
+        "hard_case_type": "keyword_trap",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "my phone charger cable broke at home near T Nagar, just testing if this portal is for public lights only"
+      },
+      {
+        "id": "DRN_0226",
+        "true": "drainage_flooding",
+        "pred": "other",
+        "hard_case_type": "typo_informal",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "hi sir not urgent at all, near Boring Road clony garden gate some dry leaves and plastic wrappers have piled up on top of the corner drain mesh. water is not blocked right now becoz it is dry weather, just requesting the regular morning sweeper to sweep it away."
+      },
+      {
+        "id": "WAT_0698",
+        "true": "water_supply",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "Dear Water Supply Department, I am submitting a routine non-urgent upkeep request for T Nagar near garden boundary line. Water quality and daily supply pressure are completely satisfactory, and there is no active pipeline fault; residents simply noticed a faded water supply timing notice board outside the pumping station gate. Kindly attend to it during scheduled monthly maintenance."
+      },
+      {
+        "id": "GS_0464",
+        "true": "garbage_sanitation",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "It is respectfully brought to the notice of the Sanitation Department that a small bundle of trimmed garden waste placed neatly by the kerb are present beside the municipal dhalao in Charbagh (since last evening). Currently, the unaddressed condition is creating a minor visual nuisance without obstructing commuters. Prompt municipal action is requested."
+      },
+      {
+        "id": "DRN_1391",
+        "true": "drainage_flooding",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "Hi, this is a routine low-priority request for Raj Colony (Pocket D). There is no waterlogging or bad smell, just routine pre-monsoon cleaning of the dry colony storm drain. It would be great if the morning sanitation worker can sweep it off during their regular visit this week."
+      },
+      {
+        "id": "DRN_0499",
+        "true": "drainage_flooding",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "For your scheduled maintenance roster: mild dampness along the exterior concrete lip of a dry roadside channel was observed at Najafgarh ground-floor flats. Kindly attend to it during the next routine ward round."
+      },
+      {
+        "id": "GS_0903",
+        "true": "garbage_sanitation",
+        "pred": "other",
+        "hard_case_type": "calm_critical",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "broken lab chemical bottles smoking Nehru Enclave next to petrol pump emergency clearance needed"
+      },
+      {
+        "id": "OT_0227",
+        "true": "other",
+        "pred": "streetlight_electrical",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"streetlight_electrical\"}",
+        "text": "Municipal complaint (Jagat Farm): a missing blind-turn traffic mirror."
+      },
+      {
+        "id": "DRN_1139",
+        "true": "drainage_flooding",
+        "pred": "water_supply",
+        "hard_case_type": "calm_critical",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"water_supply\"}",
+        "text": "severe water overflow near maternity clinic road in Sector 15 Gurugram since morning, water has rushed inside the ground floor, stranding patients and students with no safe exit"
+      },
+      {
+        "id": "OT_0361",
+        "true": "other",
+        "pred": "streetlight_electrical",
+        "hard_case_type": "calm_critical",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"streetlight_electrical\"}",
+        "text": "A highway gantry signboard collapsing near auto stand in Hazratganj. Emergency dispatch required."
+      },
+      {
+        "id": "OT_0243",
+        "true": "other",
+        "pred": "road_damage",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"road_damage\"}",
+        "text": "Big civic problem in Laxmi Nagar at T-junction because of broken rusted swings and a jagged fiberglass slide injuring kids in the park; forcing walkers onto the busy road and slowing everyone down."
+      },
+      {
+        "id": "DRN_0978",
+        "true": "drainage_flooding",
+        "pred": "other",
+        "hard_case_type": "angry_low",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "COMPLETELY UNACCEPTABLE SERVICE!! Despite paying municipal taxes, dry leaves are still resting on a corner drain grate at Rohini Sector 7 Pocket D!! CLEAN IT NOW!!"
+      },
+      {
+        "id": "DRN_0205",
+        "true": "drainage_flooding",
+        "pred": "streetlight_electrical",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"streetlight_electrical\"}",
+        "text": "Severe flooding at Ameerpet commercial lane right now. The stretch is totally drowned and a snapped live electric wire is lying in the floodwater with sparks seen near pedestrians. Someone could die if help doesn't arrive fast."
+      },
+      {
+        "id": "GS_0270",
+        "true": "garbage_sanitation",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "Just logging a minor cleanliness request for Thane West beside temple lane: a small heap of trimmed garden waste waiting for pickup noticed today. Right now, not urgent, just needs routine sweeping tomorrow."
+      },
+      {
+        "id": "GS_1064",
+        "true": "garbage_sanitation",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "Noticed some light plastic bottles and snack wrappers left after a walk outside school wall in Whitefield (since last evening); not urgent, just needs routine sweeping tomorrow."
+      },
+      {
+        "id": "RD_0398",
+        "true": "road_damage",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "There is a deep unmarked excavation cut with zero warning boards at T-point in Rathyatra since yesterday; two commuters already got hurt this week."
+      },
+      {
+        "id": "WAT_1176",
+        "true": "water_supply",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "routine question from Shastri Nagar booster pumping station, can you share updated summer water supply timings for our block?"
+      },
+      {
+        "id": "ELE_1046",
+        "true": "streetlight_electrical",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "Minor upkeep request: old coaching posters stuck on the street lamp pole at Nehru Colony community park pathway."
+      },
+      {
+        "id": "WAT_1177",
+        "true": "water_supply",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "I would like to submit a low-priority request regarding peeling exterior paint on the municipal water meter box door near Sector 5 residential block, Azadpur. Water supply and pressure are completely normal."
+      },
+      {
+        "id": "DRN_0966",
+        "true": "drainage_flooding",
+        "pred": "streetlight_electrical",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"streetlight_electrical\"}",
+        "text": "Critical drainage failure in Okhla Phase 2 commercial lane: knee-to-waist deep floodwater submerging a fallen live feeder cable and transformer base, creating an imminent electrocution risk. Immediate rescue needed."
+      },
+      {
+        "id": "GS_0461",
+        "true": "garbage_sanitation",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "adyar at colony corner: few empty coconut shells and paper plates lying around (today), small mess only pls clear tomorrow morning"
+      },
+      {
+        "id": "DRN_1108",
+        "true": "drainage_flooding",
+        "pred": "garbage_sanitation",
+        "hard_case_type": "typo_informal",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"garbage_sanitation\"}",
+        "text": "dirty black gutter waater coming out non stop in saket community health centre entrance for 2 days. heavy dirty watr filled right outside gate, kids and patients slipping daily, people getting sick from smell."
+      },
+      {
+        "id": "RD_1084",
+        "true": "road_damage",
+        "pred": "streetlight_electrical",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"streetlight_electrical\"}",
+        "text": "pls fix steel cover slipped off deep pit 15ft drop open in Surajpur"
+      },
+      {
+        "id": "WAT_0167",
+        "true": "water_supply",
+        "pred": "other",
+        "hard_case_type": "keyword_trap",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "no pipe burst or shortage bhai, water supply great in Faridabad NIT Phase 2 apartments, just asking winter timing schedule"
+      },
+      {
+        "id": "ELE_0209",
+        "true": "streetlight_electrical",
+        "pred": "other",
+        "hard_case_type": "keyword_trap",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "Routine preventive inquiry for Adyar Sector 5 residential row: there is no short circuit or shock hazard; requesting scheduled painting and periodic earthing check on dry poles during the annual upkeep drive."
+      },
+      {
+        "id": "WAT_1310",
+        "true": "water_supply",
+        "pred": "other",
+        "hard_case_type": "angry_low",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "UTTERLY UNACCEPTABLE SERVICE!! The exterior paint on the roadside water meter cabinet at Salt Lake Sector V municipal water tank ground is faded and chipped!! REPAINT IT IMMEDIATELY!!"
+      },
+      {
+        "id": "WAT_0694",
+        "true": "water_supply",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "Subject: Minor maintenance request at Model Town (Block B). While supply operations are running smoothly without interruption, minor cosmetic cracks in the outer plaster of the dry boundary wall around the water tank was observed recently. Please include this in your routine ward upkeep checklist."
+      },
+      {
+        "id": "DRN_1053",
+        "true": "drainage_flooding",
+        "pred": "other",
+        "hard_case_type": "typo_informal",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "tiny wet patch stays for few minutes near Prem Nagar colny garden gate after watering plants, minor thing."
+      },
+      {
+        "id": "DRN_1258",
+        "true": "drainage_flooding",
+        "pred": "streetlight_electrical",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"streetlight_electrical\"}",
+        "text": "Urgent escalation of major drainage overflow at Pari Chowk service lane, submerging a fallen live feeder cable and transformer base, creating an imminent electrocution risk."
+      },
+      {
+        "id": "OT_0338",
+        "true": "other",
+        "pred": "streetlight_electrical",
+        "hard_case_type": "multi_issue",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"streetlight_electrical\"}",
+        "text": "There is a rusted iron overbridge advertising frame broken loose on one side over the expressway over crowded bus stop in Industrial Area Phase 2 since last night, banging loudly against an unlit streetlamp bracket."
+      },
+      {
+        "id": "RD_0495",
+        "true": "road_damage",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "Please fix a heavy parapet block broke loose and hangs directly over moving cars in Sector 15."
+      },
+      {
+        "id": "ELE_1278",
+        "true": "streetlight_electrical",
+        "pred": "other",
+        "hard_case_type": "none",
+        "fallback_used": false,
+        "raw_output": "{\"category\": \"other\"}",
+        "text": "For your regular maintenance roster: minor cosmetic rust spots on the decorative base collar of a sturdy lamp post was noticed at Mayur Vihar Phase 2 metro exit walkway. No electrical fault exists; kindly tidy it up during the next ward drive."
+      }
+    ]
+  },
+  "stories_18": {
+    "model_tag": "v0_stories_18",
+    "accuracy": 1.0,
+    "macro_f1": 1.0,
+    "json_validity_rate": 1.0,
+    "other_fallback_rate": 0.0,
+    "per_class": {
+      "road_damage": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 3
+      },
+      "garbage_sanitation": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 3
+      },
+      "streetlight_electrical": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 3
+      },
+      "water_supply": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 3
+      },
+      "drainage_flooding": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 3
+      },
+      "other": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 3
+      }
+    },
+    "confusion_matrix_labels": [
+      "road_damage",
+      "garbage_sanitation",
+      "streetlight_electrical",
+      "water_supply",
+      "drainage_flooding",
+      "other"
+    ],
+    "confusion_matrix": [
+      [
+        3,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        3,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        3,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        3,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        3,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        3
+      ]
+    ],
+    "num_errors": 0,
+    "errors": []
+  }
+}

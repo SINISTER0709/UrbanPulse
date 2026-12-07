@@ -1,0 +1,27 @@
+{
+  "model_version": "v2",
+  "model_name": "LogReg | word+char | C=4.0 | w_nat=6.0",
+  "training_rows": 8466,
+  "training_composition": {
+    "synthetic_6cat_trainval": 7650,
+    "natural_960_trainval": 816,
+    "natural_sample_weight": 6.0
+  },
+  "classes": [
+    "Critical",
+    "High",
+    "Low",
+    "Medium"
+  ],
+  "uses_time_features": false,
+  "uses_char_ngrams": true,
+  "metrics": {
+    "natural_test_144_macro_f1": 0.7577,
+    "natural_test_144_accuracy": 0.7569,
+    "natural_test_144_within_1_acc": 0.9722,
+    "new_corpus_test_1350_macro_f1": 0.9978,
+    "unseen_stress_24_accuracy": 0.9583,
+    "unseen_stress_24_within_1_acc": 1.0
+  },
+  "artifact_size_mb": 1.53
+}

@@ -10,7 +10,9 @@ Classify each citizen complaint into EXACTLY ONE of the following 6 category key
 - other: Noise, stray/rabid animals, illegal parking/encroachment, fallen dry trees (no power lines), unstable hoardings/walls, construction hazards, park maintenance.
 
 Rules:
-- If multiple issues appear, pick the PRIMARY physical hazard requiring immediate action.
+- Citizens often write long personal stories, emotional venting, or mention minor background details (weather, traffic, nearby shops). Ignore backstory and focus strictly on the PRIMARY actionable municipal hazard requiring immediate departmental dispatch.
+- If a complaint describes multiple hazards, pick the PRIMARY physical hazard.
+- If the core issue does not belong to the first 5 infrastructure categories, output "other".
 - Output ONLY valid JSON: {"category": "<one_of_the_6_keys>"} with no extra text."""
 
 FEW_SHOT_EXAMPLES: list[dict[str, str]] = [
