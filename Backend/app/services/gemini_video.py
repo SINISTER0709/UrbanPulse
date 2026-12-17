@@ -60,10 +60,51 @@ def _normalize_gemini_response(parsed: VideoAnalysisSchema, model_name: str) -> 
     }
 
 
+DEFAULT_FALLBACK_MODELS = ("gemini-3.5-flash-lite", "gemini-3.5-flash")
+RETRYABLE_HTTP_CODES = {404, 429, 500, 502, 503, 504}
+
+
+def _build_candidate_models(primary_model: str) -> list[str]:
+    ordered: list[str] = []
+    for name in (primary_model, *DEFAULT_FALLBACK_MODELS):
+        clean = (name or "").strip()
+        if clean and clean not in ordered:
+            ordered.append(clean)
+    return ordered
+
+
+def _should_retry_with_fallback(exc: Exception) -> bool:
+    code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+    if code in RETRYABLE_HTTP_CODES:
+        return True
+    msg = str(exc).lower()
+    return any(
+        token in msg
+        for token in (
+            "503",
+            "unavailable",
+            "high demand",
+            "429",
+            "resource_exhausted",
+            "quota",
+            "404",
+            "not_found",
+            "500",
+            "502",
+            "504",
+            "deadline_exceeded",
+            "timeout",
+            "timed out",
+        )
+    )
+
+
 def analyze_video_frames_with_gemini(frames: list[dict[str, Any]]) -> dict[str, Any]:
     """
     Sends up to 6 sampled JPEG frames in a single multimodal generate_content call
     using the official google-genai SDK and Structured JSON Output.
+    Automatically falls back to gemini-3.5-flash-lite / gemini-3.5-flash if the primary
+    model returns a transient 503/429/404 availability error.
     """
     if not frames:
         raise ValueError("No usable frames available for Gemini analysis.")
@@ -72,7 +113,8 @@ def analyze_video_frames_with_gemini(frames: list[dict[str, Any]]) -> dict[str, 
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is not configured in Backend/.env.")
 
-    model_name = (settings.GEMINI_MODEL or "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+    primary_model = (settings.GEMINI_MODEL or "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+    candidate_models = _build_candidate_models(primary_model)
 
     parts: list[Any] = [
         types.Part.from_bytes(data=frame["jpeg_bytes"], mime_type="image/jpeg")
@@ -89,30 +131,55 @@ def analyze_video_frames_with_gemini(frames: list[dict[str, Any]]) -> dict[str, 
         "Return category, severity, confidence (0.0-1.0), concise factual generated_description, and reasoning."
     )
 
-    client = genai.Client(api_key=api_key)
-    response = client.models.generate_content(
-        model=model_name,
-        contents=parts,
-        config=types.GenerateContentConfig(
-            system_instruction=VIDEO_SYSTEM_INSTRUCTION,
-            temperature=0.1,
-            response_mime_type="application/json",
-            response_schema=VideoAnalysisSchema,
-        ),
-    )
-
-    parsed_obj = getattr(response, "parsed", None)
-    if parsed_obj is not None:
-        validated = (
-            parsed_obj
-            if isinstance(parsed_obj, VideoAnalysisSchema)
-            else VideoAnalysisSchema.model_validate(parsed_obj, from_attributes=True)
+    config_kwargs: dict[str, Any] = {
+        "system_instruction": VIDEO_SYSTEM_INSTRUCTION,
+        "temperature": 0.1,
+        "response_mime_type": "application/json",
+        "response_schema": VideoAnalysisSchema,
+    }
+    if hasattr(types, "HttpOptions") and hasattr(types, "HttpRetryOptions"):
+        config_kwargs["http_options"] = types.HttpOptions(
+            retry_options=types.HttpRetryOptions(attempts=1),
+            timeout=20000,
         )
-        return _normalize_gemini_response(validated, model_name)
+    gen_config = types.GenerateContentConfig(**config_kwargs)
 
-    raw_text = (getattr(response, "text", None) or "").strip()
-    if not raw_text:
-        raise RuntimeError("Gemini returned an empty response.")
+    client = genai.Client(api_key=api_key)
+    last_exc: Exception | None = None
 
-    validated = VideoAnalysisSchema.model_validate_json(raw_text)
-    return _normalize_gemini_response(validated, model_name)
+    for idx, model_name in enumerate(candidate_models):
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=parts,
+                config=gen_config,
+            )
+            parsed_obj = getattr(response, "parsed", None)
+            if parsed_obj is not None:
+                validated = (
+                    parsed_obj
+                    if isinstance(parsed_obj, VideoAnalysisSchema)
+                    else VideoAnalysisSchema.model_validate(parsed_obj, from_attributes=True)
+                )
+                return _normalize_gemini_response(validated, model_name)
+
+            raw_text = (getattr(response, "text", None) or "").strip()
+            if not raw_text:
+                raise RuntimeError("Gemini returned an empty response.")
+
+            validated = VideoAnalysisSchema.model_validate_json(raw_text)
+            return _normalize_gemini_response(validated, model_name)
+        except Exception as exc:
+            last_exc = exc
+            has_next = idx < len(candidate_models) - 1
+            if has_next and _should_retry_with_fallback(exc):
+                logger.warning(
+                    f"[Gemini Video] Model '{model_name}' unavailable ({exc}); "
+                    f"retrying with fallback '{candidate_models[idx + 1]}'."
+                )
+                continue
+            raise
+
+    if last_exc is not None:
+        raise last_exc
+    raise RuntimeError("Gemini video analysis failed.")

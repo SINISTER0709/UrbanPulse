@@ -105,6 +105,67 @@ def test_gemini_video_service_sends_six_frames_and_parses_structured_json(monkey
     assert "Deep asphalt pothole" in result["generated_description"]
 
 
+def test_gemini_video_service_falls_back_on_503_to_flash_models(monkeypatch):
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "test-fake-key-never-logged")
+    monkeypatch.setattr(settings, "GEMINI_MODEL", "gemini-4-hydrogen")
+
+    attempted: list[str] = []
+
+    class FakeModels:
+        def generate_content(self, *, model, contents, config):
+            attempted.append(model)
+            if model in ("gemini-4-hydrogen", "gemini-3.5-flash-lite"):
+                err = RuntimeError("503 UNAVAILABLE. {'error': {'code': 503, 'status': 'UNAVAILABLE'}}")
+                err.code = 503
+                raise err
+            return SimpleNamespace(
+                parsed=SimpleNamespace(
+                    category="garbage_sanitation",
+                    severity="High",
+                    confidence=0.91,
+                    generated_description="Large uncollected waste pile blocking roadside.",
+                    reasoning="Dominant garbage pile visible across frames.",
+                )
+            )
+
+    class FakeClient:
+        def __init__(self, api_key):
+            self.models = FakeModels()
+
+    dummy_frames = [{"rank": i + 1, "timestamp_sec": float(i), "jpeg_bytes": b"\xff\xd8\xff\xd9"} for i in range(6)]
+    with patch("app.services.gemini_video.genai.Client", FakeClient):
+        result = analyze_video_frames_with_gemini(dummy_frames)
+
+    assert attempted == ["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.5-flash"]
+    assert result["model_name"] == "gemini-3.5-flash"
+    assert result["category"] == "garbage_sanitation"
+
+
+def test_gemini_video_service_does_not_fallback_on_401_auth_error(monkeypatch):
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "bad-key")
+    monkeypatch.setattr(settings, "GEMINI_MODEL", "gemini-4-hydrogen")
+
+    attempted: list[str] = []
+
+    class FakeModels:
+        def generate_content(self, *, model, contents, config):
+            attempted.append(model)
+            err = RuntimeError("401 UNAUTHENTICATED: API key invalid")
+            err.code = 401
+            raise err
+
+    class FakeClient:
+        def __init__(self, api_key):
+            self.models = FakeModels()
+
+    dummy_frames = [{"rank": 1, "timestamp_sec": 0.0, "jpeg_bytes": b"\xff\xd8\xff\xd9"}]
+    with patch("app.services.gemini_video.genai.Client", FakeClient):
+        with pytest.raises(RuntimeError, match="401"):
+            analyze_video_frames_with_gemini(dummy_frames)
+
+    assert attempted == ["gemini-4-hydrogen"]
+
+
 def test_video_complaint_valid_classification_track_f_and_coins(client, db_session, citizen_token, admin_token):
     video_bytes = _build_synthetic_mp4_bytes(duration_sec=4.0, fps=12)
 
