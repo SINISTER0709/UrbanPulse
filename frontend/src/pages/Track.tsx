@@ -9,11 +9,13 @@ import {
   AlertCircle,
   RefreshCw,
   Image,
+  Video,
   FolderCheck,
   Search,
   X,
 } from 'lucide-react';
 import { api } from '../api/client';
+import { fallbackLocalMediaUrl, mediaUrl } from '../utils/media';
 import { subscribeStoreUpdated } from '../utils/mockSync';
 import { CatIcon, StatusPill } from '../components/ui';
 import { CATEGORY_LABELS, fmt } from '../types/urbanpulse';
@@ -253,6 +255,44 @@ export default function Track() {
             </p>
           )}
 
+          {/* Uploaded Video Section */}
+          {r.videos && r.videos.length > 0 && (
+            <div className="pt-2 border-t border-slate-100 space-y-2">
+              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+                <Video size={13} /> Uploaded Video ({r.videos.length})
+              </p>
+              <div className="space-y-2">
+                {r.videos.map((v: string, idx: number) => {
+                  const resolved = mediaUrl(v);
+                  return (
+                    <div key={idx} className="rounded-lg overflow-hidden border border-slate-200 bg-black max-w-md">
+                      <video
+                        src={resolved}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        aria-label={`Uploaded video ${idx + 1}`}
+                        className="w-full max-h-60 object-contain"
+                        onError={(e) => fallbackLocalMediaUrl(e.currentTarget, v)}
+                      />
+                      <div className="bg-slate-50 border-t border-slate-200 px-2.5 py-1.5 flex items-center justify-between text-xs text-slate-600">
+                        <span>10s recorded video #{idx + 1}</span>
+                        <a
+                          href={resolved}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-brand font-semibold hover:underline"
+                        >
+                          Open video
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Uploaded Photos Section */}
           {r.photos && r.photos.length > 0 && (
             <div className="pt-2 border-t border-slate-100">
@@ -260,26 +300,25 @@ export default function Track() {
                 <Image size={13} /> Uploaded Photos ({r.photos.length})
               </p>
               <div className="flex flex-wrap gap-2">
-                {r.photos.map((p: string, idx: number) => (
-                  <a
-                    key={idx}
-                    href={p}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="block w-20 h-20 rounded-lg overflow-hidden border border-slate-200 bg-slate-50 hover:opacity-90 transition shadow-sm"
-                  >
-                    <img
-                      src={p}
-                      alt={`Photo ${idx + 1}`}
-                      className="w-full h-full object-cover"
-                      onError={(e: any) => {
-                        if (!e.target.src.includes('127.0.0.1:8080')) {
-                          e.target.src = 'http://127.0.0.1:8080' + p;
-                        }
-                      }}
-                    />
-                  </a>
-                ))}
+                {r.photos.map((p: string, idx: number) => {
+                  const resolved = mediaUrl(p);
+                  return (
+                    <a
+                      key={idx}
+                      href={resolved}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block w-20 h-20 rounded-lg overflow-hidden border border-slate-200 bg-slate-50 hover:opacity-90 transition shadow-sm"
+                    >
+                      <img
+                        src={resolved}
+                        alt={`Photo ${idx + 1}`}
+                        className="w-full h-full object-cover"
+                        onError={(e) => fallbackLocalMediaUrl(e.currentTarget, p)}
+                      />
+                    </a>
+                  );
+                })}
               </div>
             </div>
           )}

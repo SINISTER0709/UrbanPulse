@@ -389,4 +389,39 @@ describe('Admin & Citizen UI Fixes (Queue, Alerts, Analytics, Track, Shell)', ()
     expect(screen.getByRole('link', { name: 'Open video' })).toHaveAttribute('href', '/uploads/rpt_vid_clip.webm');
     expect(screen.getByText('Photos (1)')).toBeInTheDocument();
   });
+
+  it('Citizen Track Video: displays playable 10s uploaded video player alongside keyframe photos', async () => {
+    const trackedVideoReport = {
+      id: 'rpt_track_vid1',
+      description: 'Large garbage dump blocking residential lane.',
+      category: 'garbage_sanitation',
+      status: 'assigned',
+      incident_status: 'assigned',
+      address: 'Khushipura, Jhansi',
+      created_at: new Date().toISOString(),
+      photos: ['/uploads/rpt_track_keyframe.jpg'],
+      videos: ['/uploads/rpt_track_clip.webm'],
+    };
+    (api.myComplaints as any).mockResolvedValue([trackedVideoReport]);
+    (api.track as any).mockResolvedValue(trackedVideoReport);
+
+    render(
+      <MemoryRouter initialEntries={['/track/rpt_track_vid1']}>
+        <Routes>
+          <Route path="/track/:id" element={<Track />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Uploaded Video (1)')).toBeInTheDocument();
+    });
+
+    const player = screen.getByLabelText('Uploaded video 1') as HTMLVideoElement;
+    expect(player.tagName).toBe('VIDEO');
+    expect(player.getAttribute('src')).toBe('/uploads/rpt_track_clip.webm');
+    expect(player.hasAttribute('controls')).toBe(true);
+    expect(screen.getByRole('link', { name: 'Open video' })).toHaveAttribute('href', '/uploads/rpt_track_clip.webm');
+    expect(screen.getByText('Uploaded Photos (1)')).toBeInTheDocument();
+  });
 });

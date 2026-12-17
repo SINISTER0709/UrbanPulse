@@ -1,6 +1,6 @@
 from app.core.security import create_access_token, hash_password
 from app.models.enums import DataSource, Day0Category, IncidentPriority, IncidentStatus, ReportStatus, UserRole
-from app.models.incident import Incident, IncidentReport
+from app.models.incident import Incident, IncidentReport, generate_incident_id
 from app.models.report import Report, generate_report_id
 from app.models.user import User
 
@@ -210,3 +210,71 @@ def test_citizen_coins_multi_report_synthetic_exclusion_and_redeem_threshold(
     assert c2["rupee_value"] == 4.0
     assert c2["can_redeem"] is False
     assert len(c2["transactions"]) == 1
+
+
+def test_status_transition_to_assigned_or_resolved_awards_coins_once(client, db_session, citizen_user, citizen_token, admin_token):
+    inc = Incident(
+        id=generate_incident_id(),
+        title="Garbage dump blocking street",
+        summary_text="Large garbage pile near hostel gate",
+        category=Day0Category.garbage_sanitation,
+        status=IncidentStatus.open,
+        priority=IncidentPriority.high,
+        severity="High",
+        priority_score=70.0,
+        latitude=28.45,
+        longitude=77.58,
+        data_source="user_submitted",
+    )
+    rep = Report(
+        id=generate_report_id(),
+        user_id=citizen_user.id,
+        description="Large garbage pile near hostel gate",
+        category=Day0Category.garbage_sanitation.value,
+        latitude=28.45,
+        longitude=77.58,
+        status=ReportStatus.triaged.value,
+        data_source=DataSource.user_submitted.value,
+        incident_id=inc.id,
+    )
+    db_session.add(inc)
+    db_session.add(rep)
+    db_session.flush()
+    db_session.add(IncidentReport(incident_id=inc.id, report_id=rep.id))
+    db_session.commit()
+
+    # Transitioning back to 'open' awards 0 coins
+    res_open = client.patch(
+        f"/api/incidents/{inc.id}/status",
+        json={"status": "open", "notes": "Re-opened"},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert res_open.status_code == 200
+    assert client.get("/api/citizen/coins", headers={"Authorization": f"Bearer {citizen_token}"}).json()["total_points"] == 0
+
+    # Admin updating status to 'assigned' via StatusModal awards +20 coins once
+    res_assigned = client.patch(
+        f"/api/incidents/{inc.id}/status",
+        json={"status": "assigned", "notes": "Dispatched team"},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert res_assigned.status_code == 200
+    coins = client.get("/api/citizen/coins", headers={"Authorization": f"Bearer {citizen_token}"}).json()
+    assert coins["total_points"] == 20
+    assert len(coins["transactions"]) == 1
+
+    # Further status transition to 'resolved' + /assign must NOT double-credit
+    assert client.patch(
+        f"/api/incidents/{inc.id}/status",
+        json={"status": "resolved", "notes": "Cleaned up"},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    ).status_code == 200
+    assert client.post(
+        f"/api/incidents/{inc.id}/assign",
+        json={"department_name": "Solid Waste Management"},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    ).status_code == 200
+
+    coins_after = client.get("/api/citizen/coins", headers={"Authorization": f"Bearer {citizen_token}"}).json()
+    assert coins_after["total_points"] == 20
+    assert len(coins_after["transactions"]) == 1

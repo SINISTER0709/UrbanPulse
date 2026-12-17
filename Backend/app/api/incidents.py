@@ -680,6 +680,29 @@ def update_incident_status(
         notes=status_in.notes
     ))
 
+    # Also award citizen coins once if admin advances status to assigned/in_progress/resolved/closed via StatusModal
+    if status_in.status in [
+        IncidentStatus.assigned,
+        IncidentStatus.investigating,
+        IncidentStatus.in_progress,
+        IncidentStatus.resolved,
+        IncidentStatus.closed,
+    ]:
+        latest_assignment = (
+            db.query(Assignment)
+            .filter(Assignment.incident_id == inc.id)
+            .order_by(desc(Assignment.assigned_at))
+            .first()
+        )
+        cat_val = inc.category.value if hasattr(inc.category, "value") else str(inc.category)
+        dept_name = (
+            latest_assignment.department_name
+            if latest_assignment and latest_assignment.department_name
+            else CATEGORY_DEPARTMENT_MAPPINGS.get(cat_val, "Assigned Department")
+        )
+        from app.services.coin_service import award_coins_for_assigned_incident
+        award_coins_for_assigned_incident(db, inc.id, dept_name)
+
     db.commit()
     db.refresh(inc)
     return serialize_incident_response(inc, db)

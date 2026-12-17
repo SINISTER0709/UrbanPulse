@@ -546,6 +546,7 @@ export const api = {
             incident_status: inc.status,
             status: rep.status === 'duplicate_pending_review' ? rep.status : inc.status,
             photos: rep.photos?.length ? rep.photos : inc.photos || [],
+            videos: rep.videos?.length ? rep.videos : inc.videos || [],
           });
         }
       }
@@ -565,6 +566,7 @@ export const api = {
           incident_status: inc.status,
           status: r.status === 'duplicate_pending_review' ? r.status : inc.status,
           photos: r.photos?.length ? r.photos : inc.photos || [],
+          videos: r.videos?.length ? r.videos : inc.videos || [],
         }))
       );
       if (q && q.trim()) {
