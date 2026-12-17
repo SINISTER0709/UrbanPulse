@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -15,9 +15,11 @@ import {
   Menu,
   X,
   ArrowLeftRight,
+  Coins,
 } from 'lucide-react';
 import { useAuth } from '../context/Auth';
-import { isMockMode } from '../utils/mockSync';
+import { api } from '../api/client';
+import { isMockMode, subscribeStoreUpdated } from '../utils/mockSync';
 import { Logo } from './Logo';
 
 const ADMIN: any[] = [
@@ -38,6 +40,7 @@ const CITIZEN: any[] = [
     [
       ['Report a problem', FilePlus2, '/'],
       ['Track complaint', Search, '/track'],
+      ['Rewards', Coins, '/rewards'],
     ],
   ],
 ];
@@ -66,6 +69,32 @@ function Sidebar({ sections, subtitle }: any) {
   });
   const [menu, setMenu] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [coinPoints, setCoinPoints] = useState<number | null>(null);
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    if (user?.role !== 'Citizen' || typeof (api as any)?.citizenCoins !== 'function') {
+      setCoinPoints(null);
+      return;
+    }
+    let active = true;
+    const refreshCoins = () => {
+      (api as any)
+        .citizenCoins()
+        .then((res: any) => {
+          if (active && typeof res?.total_points === 'number') {
+            setCoinPoints(res.total_points);
+          }
+        })
+        .catch(() => {});
+    };
+    refreshCoins();
+    const unsub = subscribeStoreUpdated(refreshCoins);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [user?.role, pathname]);
 
   const toggle = () => {
     try {
@@ -104,6 +133,16 @@ function Sidebar({ sections, subtitle }: any) {
           </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
+          {user?.role === 'Citizen' && coinPoints !== null && (
+            <NavLink
+              to="/rewards"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200"
+              title="Citizen Coins balance"
+            >
+              <Coins size={12} />
+              <span>{coinPoints} pts</span>
+            </NavLink>
+          )}
           <div className="relative">
             <button
               className="flex items-center gap-1.5 p-1 rounded-lg hover:bg-slate-100"
@@ -179,6 +218,11 @@ function Sidebar({ sections, subtitle }: any) {
                   >
                     <I size={18} className="shrink-0" />
                     <span>{l}</span>
+                    {to === '/rewards' && coinPoints !== null && (
+                      <span className="ml-auto inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                        {coinPoints} pts
+                      </span>
+                    )}
                   </NavLink>
                 ) : null
               )}
@@ -226,6 +270,11 @@ function Sidebar({ sections, subtitle }: any) {
                 <NavLink key={l} to={to} end={to === '/' || to === '/admin'} title={col ? l : undefined} className={lk}>
                   <I size={18} className="shrink-0" />
                   <span className={col ? 'hidden' : ''}>{l}</span>
+                  {!col && to === '/rewards' && coinPoints !== null && (
+                    <span className="ml-auto inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                      {coinPoints} pts
+                    </span>
+                  )}
                 </NavLink>
               ) : null
             )}

@@ -3,20 +3,32 @@ import uuid
 import logging
 from typing import Annotated, Optional, List
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Form, BackgroundTasks, Query
+from fastapi import APIRouter, Depends, HTTPException, Response, status, UploadFile, File, Form, BackgroundTasks, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import desc, or_
 from geoalchemy2.elements import WKTElement
 
 from app.config import settings
-from app.core.upload_validation import read_and_validate_image
+from app.core.upload_validation import (
+    get_video_mime_type,
+    read_and_validate_image,
+    read_and_validate_video,
+    split_evidence_urls,
+)
 from app.services.image_gates import compute_dhash_from_bytes, find_near_duplicate_hash
 from app.api.deps import get_db, get_current_user
 from app.models.user import User
 from app.models.report import Report, generate_report_id
 from app.models.evidence import ImageEvidence
+from app.models.ai import AIPrediction
 from app.models.enums import ReportStatus, DataSource, UserRole, Day0Category
-from app.schemas.report import ComplaintCreateResponse, ReportDetailResponse, ComplaintListResponse, format_utc_z
+from app.schemas.report import (
+    ComplaintCreateResponse,
+    ReportDetailResponse,
+    ComplaintListResponse,
+    VideoComplaintResponse,
+    format_utc_z,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -210,6 +222,228 @@ async def submit_complaint(
     )
 
 
+@router.post("/video", response_model=VideoComplaintResponse, status_code=status.HTTP_201_CREATED)
+async def submit_video_complaint(
+    response: Response,
+    video: Annotated[UploadFile, File(..., description="10-second live recorded civic complaint video clip")],
+    consent: Annotated[str, Form(..., description="Explicit citizen consent flag; must be true")],
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    lat: Annotated[float | None, Form(description="Latitude coordinate between -90 and 90")] = None,
+    lng: Annotated[float | None, Form(description="Longitude coordinate between -180 and 180")] = None,
+    latitude: Annotated[float | None, Form(description="Alias for lat")] = None,
+    longitude: Annotated[float | None, Form(description="Alias for lng")] = None,
+    address: Annotated[str | None, Form(description="Optional reverse-geocoded street address")] = None,
+):
+    """
+    10-Second Live Video Complaint Endpoint (No Manual Typing):
+    1. Validates JWT, coordinates, consent=true, and uploaded video clip.
+    2. Extracts 6 sharp/diverse frames via ported frame extractor.
+    3. Evaluates all 6 frames with Gemini structured multimodal analysis.
+    4. If category == 'other', returns 'rerecord_required' without saving a DB record.
+    5. Otherwise persists Report, keyframe ImageEvidence, AIPrediction, and triggers Track F.
+    """
+    final_lat = lat if lat is not None else latitude
+    final_lng = lng if lng is not None else longitude
+    if final_lat is None or final_lng is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Coordinates required: provide either (lat, lng) or (latitude, longitude).",
+        )
+    if not (-90.0 <= final_lat <= 90.0):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid latitude {final_lat}. Must be between -90.0 and 90.0 degrees.",
+        )
+    if not (-180.0 <= final_lng <= 180.0):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid longitude {final_lng}. Must be between -180.0 and 180.0 degrees.",
+        )
+
+    if str(consent).strip().lower() not in ("true", "1", "yes"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Consent is required to submit a complaint. Please provide consent=true.",
+        )
+
+    raw_video_bytes, video_ext = await read_and_validate_video(video)
+
+    from app.services.frame_extractor import extract_frames_from_video_bytes
+    from app.services.gemini_video import analyze_video_frames_with_gemini
+    from app.services.pipeline import orchestrate_video_complaint_pipeline
+
+    try:
+        extraction = extract_frames_from_video_bytes(
+            video_bytes=raw_video_bytes,
+            suffix=video_ext,
+            target_frames=6,
+            max_duration_sec=10.0,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    frames = extraction.get("frames") or []
+    if not frames:
+        response.status_code = status.HTTP_200_OK
+        return VideoComplaintResponse(
+            status="rerecord_required",
+            category=Day0Category.other.value,
+            frames_analyzed=0,
+            message="Could not extract clear frames from your video (too dark or unreadable). Please re-record a clear 10-second video of the issue.",
+        )
+
+    try:
+        analysis = analyze_video_frames_with_gemini(frames)
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Video vision analysis service unavailable: {exc}",
+        )
+    except Exception as exc:
+        logger.warning(f"[Video Complaints] Gemini multimodal analysis failed: {exc}")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Video AI analysis could not be completed right now. Please try again.",
+        )
+
+    cat_val = analysis.get("category", Day0Category.other.value)
+    if cat_val == Day0Category.other.value:
+        response.status_code = status.HTTP_200_OK
+        return VideoComplaintResponse(
+            status="rerecord_required",
+            category=Day0Category.other.value,
+            severity=analysis.get("severity"),
+            generated_description=analysis.get("generated_description"),
+            reasoning=analysis.get("reasoning"),
+            confidence=analysis.get("confidence"),
+            model_name=analysis.get("model_name"),
+            frames_analyzed=len(frames),
+            message="No supported civic infrastructure issue was clearly detected. Please re-record the 10-second video focusing directly on the problem.",
+        )
+
+    # Valid core category: persist report + keyframe evidence + Gemini AIPrediction + Track F
+    category_enum = Day0Category(cat_val)
+    severity = analysis.get("severity") or "Medium"
+    gen_desc = (analysis.get("generated_description") or "").strip() or f"{cat_val.replace('_', ' ').title()} reported via 10s video."
+
+    report_id = generate_report_id()
+    point_geom = WKTElement(f"POINT({final_lng} {final_lat})", srid=4326)
+    utc_now = datetime.now(timezone.utc)
+
+    new_report = Report(
+        id=report_id,
+        user_id=current_user.id,
+        description=gen_desc,
+        category=category_enum,
+        status=ReportStatus.received_pending_ai.value,
+        data_source=DataSource.user_submitted.value,
+        consent=True,
+        presence_mode="present",
+        address=address,
+        location=point_geom,
+        latitude=final_lat,
+        longitude=final_lng,
+        created_at=utc_now,
+        updated_at=utc_now,
+    )
+    db.add(new_report)
+
+    os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
+
+    rep_jpeg = extraction.get("representative_jpeg_bytes")
+    if rep_jpeg:
+        try:
+            keyframe_name = f"{report_id}_{uuid.uuid4().hex[:8]}_keyframe.jpg"
+            keyframe_path = os.path.join(settings.UPLOAD_DIR, keyframe_name)
+            with open(keyframe_path, "wb") as kf:
+                kf.write(rep_jpeg)
+            kf_hash = compute_dhash_from_bytes(rep_jpeg)
+            db.add(ImageEvidence(
+                report_id=report_id,
+                file_path=keyframe_path,
+                file_name=keyframe_name,
+                mime_type="image/jpeg",
+                file_size_bytes=len(rep_jpeg),
+                image_hash=kf_hash,
+                verification_status="Visual Match",
+                data_source="live_video_keyframe",
+            ))
+        except Exception as ev_err:
+            logger.warning(f"[Video Complaints] Failed saving keyframe for {report_id}: {ev_err}")
+
+    saved_video_url = None
+    try:
+        video_name = f"{report_id}_{uuid.uuid4().hex[:8]}_video{video_ext}"
+        video_path = os.path.join(settings.UPLOAD_DIR, video_name)
+        with open(video_path, "wb") as vf:
+            vf.write(raw_video_bytes)
+        video_mime = get_video_mime_type(video_ext, video.content_type)
+        db.add(ImageEvidence(
+            report_id=report_id,
+            file_path=video_path,
+            file_name=video_name,
+            mime_type=video_mime,
+            file_size_bytes=len(raw_video_bytes),
+            image_hash=None,
+            verification_status="Visual Match",
+            data_source="live_video_clip",
+        ))
+        saved_video_url = f"/uploads/{video_name}"
+    except Exception as vid_err:
+        logger.warning(f"[Video Complaints] Failed saving video clip for {report_id}: {vid_err}")
+
+    sev_score_map = {"Low": 25.0, "Medium": 50.0, "High": 75.0, "Critical": 100.0}
+    db.add(AIPrediction(
+        report_id=report_id,
+        predicted_category=cat_val,
+        confidence=float(analysis.get("confidence", 0.9)),
+        severity_score=sev_score_map.get(severity, 50.0),
+        data_source="gemini_video_multimodal",
+        model_version=str(analysis.get("model_name") or settings.GEMINI_MODEL)[:64],
+        raw_response={
+            "model_name": analysis.get("model_name"),
+            "predicted_category": cat_val,
+            "predicted_severity": severity,
+            "confidence": analysis.get("confidence"),
+            "generated_description": gen_desc,
+            "reasoning": analysis.get("reasoning"),
+            "frames_analyzed": len(frames),
+            "video_meta": extraction.get("video_meta"),
+        },
+    ))
+
+    db.commit()
+    db.refresh(new_report)
+
+    incident = orchestrate_video_complaint_pipeline(
+        report_id=report_id,
+        category=category_enum,
+        severity=severity,
+        generated_description=gen_desc,
+        db=db,
+    )
+    db.refresh(new_report)
+
+    response.status_code = status.HTTP_201_CREATED
+    return VideoComplaintResponse(
+        status=new_report.status,
+        report_id=new_report.id,
+        incident_id=incident.id if incident else new_report.incident_id,
+        category=cat_val,
+        severity=severity,
+        generated_description=gen_desc,
+        reasoning=analysis.get("reasoning"),
+        confidence=analysis.get("confidence"),
+        model_name=analysis.get("model_name"),
+        frames_analyzed=len(frames),
+        video_url=saved_video_url,
+        message="10-second video complaint verified and registered.",
+        data_source=new_report.data_source,
+        created_at=format_utc_z(new_report.created_at),
+    )
+
+
 def serialize_report_detail(item: Report) -> ReportDetailResponse:
     eff_status = item.status
     eff_cat = item.category
@@ -223,11 +457,7 @@ def serialize_report_detail(item: Report) -> ReportDetailResponse:
         if item.incident.category:
             eff_cat = item.incident.category
 
-    photo_urls = [
-        f"/uploads/{os.path.basename(ev.file_path)}"
-        for ev in item.image_evidence
-        if ev.file_path
-    ]
+    photo_urls, video_urls = split_evidence_urls(item.image_evidence)
 
     return ReportDetailResponse(
         id=item.id,
@@ -242,6 +472,7 @@ def serialize_report_detail(item: Report) -> ReportDetailResponse:
         incident_id=inc_id,
         incident_status=inc_st,
         photos=photo_urls,
+        videos=video_urls,
         created_at=format_utc_z(item.created_at),
         updated_at=format_utc_z(item.updated_at),
     )

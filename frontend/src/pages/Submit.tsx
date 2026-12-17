@@ -14,9 +14,11 @@ import {
   Loader2,
   ShieldCheck,
   Navigation,
+  Video,
 } from 'lucide-react';
 import LocationSearch from '../components/LocationSearch';
 import { LocationPicker } from '../components/MapView';
+import VideoComplaintPanel from '../components/VideoComplaintPanel';
 import { api } from '../api/client';
 import { CATEGORIES, CATEGORY_LABELS, DEFAULT_CENTER } from '../types/urbanpulse';
 
@@ -62,6 +64,8 @@ interface ValidationDiagnostic {
 }
 
 export default function Submit() {
+  const [complaintMode, setComplaintMode] = useState<'photo_text' | 'video_10s'>('photo_text');
+  const [videoAddress, setVideoAddress] = useState('');
   const [text, setText] = useState('');
   const [presence, setPresence] = useState<PresenceMode>(null);
 
@@ -680,17 +684,43 @@ export default function Submit() {
   };
 
   if (done) {
-    const submittedAddress = presence === 'present' ? liveAddress : manualAddress;
+    const submittedAddress = videoAddress || (presence === 'present' ? liveAddress : manualAddress);
+    const catLabel =
+      done.category && (CATEGORY_LABELS as Record<string, string>)[done.category]
+        ? (CATEGORY_LABELS as Record<string, string>)[done.category]
+        : done.category;
     return (
       <div className="card p-6 text-center space-y-3 mt-6">
         <CheckCircle2 className="mx-auto text-green-600" size={44} />
         <h1 className="text-xl font-bold">Complaint received</h1>
         <p className="text-sm text-slate-600">
-          Keep this ID to track progress. Analysis continues in the background.
+          {done.generated_description
+            ? 'Your 10-second video was analyzed by Gemini AI and routed for municipal action.'
+            : 'Keep this ID to track progress. Analysis continues in the background.'}
         </p>
         <p className="font-mono text-2xl bg-brand-light text-brand py-3 rounded-lg">
           {done.report_id}
         </p>
+        {done.generated_description && (
+          <div className="text-left rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2 max-w-lg mx-auto">
+            <div className="flex items-center gap-2 flex-wrap">
+              {catLabel && (
+                <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-brand-light text-brand">
+                  {catLabel}
+                </span>
+              )}
+              {done.severity && (
+                <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                  Severity: {done.severity}
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-700 leading-relaxed">
+              <span className="font-semibold text-slate-900">AI Summary: </span>
+              {done.generated_description}
+            </p>
+          </div>
+        )}
         {submittedAddress && (
           <p className="text-xs text-slate-500 max-w-md mx-auto truncate">
             📍 {submittedAddress}
@@ -726,7 +756,52 @@ export default function Submit() {
 
   return (
     <div className="card p-5 space-y-5">
-      <h1 className="text-xl font-bold">Report a civic problem</h1>
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <h1 className="text-xl font-bold">Report a civic problem</h1>
+        <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1" role="tablist" aria-label="Complaint capture mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={complaintMode === 'photo_text'}
+            onClick={() => setComplaintMode('photo_text')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 ${
+              complaintMode === 'photo_text'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Camera size={14} />
+            Photo &amp; Description
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={complaintMode === 'video_10s'}
+            onClick={() => {
+              stopCamera();
+              setComplaintMode('video_10s');
+            }}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 ${
+              complaintMode === 'video_10s'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Video size={14} />
+            Record 10s Video
+          </button>
+        </div>
+      </div>
+
+      {complaintMode === 'video_10s' ? (
+        <VideoComplaintPanel
+          onSubmitted={(res, addr) => {
+            setVideoAddress(addr);
+            setDone(res);
+          }}
+        />
+      ) : (
+        <>
 
       {/* 1. Complaint Description */}
       <label className="block text-sm font-semibold">
@@ -1164,6 +1239,8 @@ export default function Submit() {
             {busy ? 'Submitting…' : 'Submit complaint'}
           </button>
         </div>
+      )}
+        </>
       )}
     </div>
   );

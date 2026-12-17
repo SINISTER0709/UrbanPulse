@@ -16,6 +16,7 @@ from app.api.incidents import router as incidents_router
 from app.api.analyze import router as analyze_router
 from app.api.evidence import router as evidence_router
 from app.api.analytics import router as analytics_router
+from app.api.coins import router as coins_router
 
 logger = logging.getLogger("urbanpulse")
 
@@ -89,6 +90,7 @@ app.include_router(incidents_router, prefix=settings.API_V1_STR)
 app.include_router(analyze_router, prefix=settings.API_V1_STR)
 app.include_router(evidence_router, prefix=settings.API_V1_STR)
 app.include_router(analytics_router, prefix=settings.API_V1_STR)
+app.include_router(coins_router, prefix=settings.API_V1_STR)
 
 
 @app.get("/health", tags=["Health & System"])

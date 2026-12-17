@@ -359,4 +359,34 @@ describe('Admin & Citizen UI Fixes (Queue, Alerts, Analytics, Track, Shell)', ()
       expect(screen.queryByText(/CANDIDATE rpt_p1/)).not.toBeInTheDocument();
     });
   });
+
+  it('Admin Detail Evidence: renders full playable 10s uploaded video player alongside keyframe photos', async () => {
+    const videoInc = {
+      ...SAMPLE_INCIDENTS[0],
+      id: 'inc_video_99',
+      photos: ['/uploads/rpt_vid_keyframe.jpg'],
+      videos: ['/uploads/rpt_vid_clip.webm'],
+      admin_reviews: [],
+    };
+    (api.incident as any).mockResolvedValue(videoInc);
+
+    render(
+      <MemoryRouter initialEntries={['/admin/map/inc_video_99']}>
+        <Routes>
+          <Route path="/admin/map/:id" element={<Detail />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Recorded Video (1)')).toBeInTheDocument();
+    });
+
+    const player = screen.getByLabelText('Citizen video evidence 1') as HTMLVideoElement;
+    expect(player.tagName).toBe('VIDEO');
+    expect(player.getAttribute('src')).toBe('/uploads/rpt_vid_clip.webm');
+    expect(player.hasAttribute('controls')).toBe(true);
+    expect(screen.getByRole('link', { name: 'Open video' })).toHaveAttribute('href', '/uploads/rpt_vid_clip.webm');
+    expect(screen.getByText('Photos (1)')).toBeInTheDocument();
+  });
 });

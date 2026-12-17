@@ -289,8 +289,13 @@ def step_verify_photo_evidence(report: Report, category: Day0Category, db: Sessi
     - Scenario A (live camera present): runs multi-gate Track C verification.
     """
     from app.services.yolo_evidence import verify_image_evidence
+    from app.core.upload_validation import is_video_evidence
 
-    evidences = db.query(ImageEvidence).filter(ImageEvidence.report_id == report.id).all()
+    evidences = [
+        ev
+        for ev in db.query(ImageEvidence).filter(ImageEvidence.report_id == report.id).all()
+        if not is_video_evidence(ev)
+    ]
     if not evidences:
         return "Not Provided"
 
@@ -482,3 +487,142 @@ def orchestrate_report_pipeline(report_id: str, db: Session) -> Optional[Inciden
         logger.error(f"[Pipeline Finalize Error] Failed to commit enriched state: {e}")
         db.rollback()
         return incident
+
+
+def orchestrate_video_complaint_pipeline(
+    report_id: str,
+    category: Day0Category,
+    severity: str,
+    generated_description: str,
+    db: Session,
+) -> Optional[Incident]:
+    """
+    Runs downstream Track F (PostGIS clustering + semantic duplicate check, 5/6-factor priority engine,
+    urgent review flagging, and default department assignment) for Gemini-analyzed video complaints
+    WITHOUT overwriting Gemini's visual category or severity via Track A/B.
+    """
+    report = db.query(Report).filter(Report.id == report_id).first()
+    if not report:
+        logger.error(f"[Video Pipeline] Report {report_id} not found.")
+        return None
+
+    department = CATEGORY_DEPARTMENT_MAPPINGS.get(category.value, "General Administration")
+    report.category = category
+
+    # Semantic dedup check on generated_description (Track F) alongside geospatial clustering
+    incident, is_new, match_conf = step_find_or_create_incident(report, category, severity, db)
+    if is_new and generated_description:
+        try:
+            from app.services.dedup_service import find_duplicate_candidates
+
+            dedup_res = find_duplicate_candidates(
+                text=generated_description,
+                category=category.value,
+                lat=report.latitude,
+                lng=report.longitude,
+                created_at=report.created_at,
+                report_id=report.id,
+                db=db,
+            )
+            auto_cand = next(
+                (c for c in dedup_res.get("candidates", []) if c.get("incident_id") != incident.id and c.get("status") == "auto_linked"),
+                None,
+            )
+            if auto_cand:
+                existing_inc = db.query(Incident).filter(Incident.id == auto_cand["incident_id"]).first()
+                if existing_inc:
+                    db.delete(incident)
+                    db.flush()
+                    incident = existing_inc
+                    is_new = False
+                    match_conf = float(auto_cand.get("similarity", match_conf))
+        except Exception as dedup_exc:
+            logger.debug(f"[Video Pipeline] Semantic dedup skipped: {dedup_exc}")
+
+    report.incident_id = incident.id
+    db.add(IncidentReport(
+        incident_id=incident.id,
+        report_id=report.id,
+        confidence_score=match_conf,
+        data_source="clustering_engine",
+    ))
+    db.flush()
+
+    incident.image_verdict = "Visual Match"
+
+    linked_count = db.query(IncidentReport).filter(IncidentReport.incident_id == incident.id).count()
+    location_text = f"{generated_description or ''} {report.address or ''}".strip()
+    score, breakdown, urgent, priority_tier = step_compute_5factor_priority(
+        severity=severity,
+        linked_report_count=linked_count,
+        created_at=incident.created_at,
+        lat=incident.latitude,
+        lng=incident.longitude,
+        db=db,
+        presence_mode="present",
+        image_verdict="Visual Match",
+        category=category,
+        location_text=location_text,
+    )
+
+    incident.severity = severity
+    incident.priority = priority_tier
+    incident.priority_score = score
+    incident.score_breakdown = breakdown
+    incident.urgent_review_flag = urgent
+
+    existing_assign = db.query(Assignment).filter(Assignment.incident_id == incident.id).first()
+    if not existing_assign:
+        db.add(Assignment(
+            incident_id=incident.id,
+            department_name=department,
+            status="assigned",
+            notes=f"Auto-routed from Gemini video analysis to {department} ({category.value}).",
+        ))
+
+    # Persist RAG SOP ActionBrief if not already generated for this incident
+    try:
+        from app.models.action_brief import ActionBrief
+        from app.services.rag_service import DISCLAIMER, generate_action_brief, read_sop_excerpt
+        from app.config import settings
+
+        existing_brief = db.query(ActionBrief).filter(ActionBrief.incident_id == incident.id).first()
+        if not existing_brief:
+            if settings.AI_SERVICE_ENABLED and settings.ENVIRONMENT != "testing":
+                brief_payload = generate_action_brief(
+                    incident_id=incident.id,
+                    category=category.value,
+                    severity=severity,
+                    location_context=location_text or "low_exposure",
+                    summary_text=generated_description,
+                )
+                brief_text = brief_payload["brief"]
+                brief_sources = brief_payload.get("sources")
+                brief_disclaimer = brief_payload.get("disclaimer", DISCLAIMER)
+            else:
+                doc_name, excerpt, default_brief = read_sop_excerpt(category.value, severity)
+                brief_text = default_brief
+                brief_sources = [{"doc": doc_name, "excerpt": excerpt}]
+                brief_disclaimer = DISCLAIMER
+            db.add(ActionBrief(
+                incident_id=incident.id,
+                summary=brief_text,
+                equipment_needed=brief_sources,
+                safety_precautions=brief_disclaimer,
+            ))
+    except Exception as brief_exc:
+        logger.debug(f"[Video Pipeline] ActionBrief generation skipped: {brief_exc}")
+
+    new_status = ReportStatus.triaged.value if is_new else ReportStatus.duplicate_pending_review.value
+    report.status = new_status
+    db.add(StatusHistory(
+        report_id=report.id,
+        incident_id=incident.id,
+        old_status=ReportStatus.received_pending_ai.value,
+        new_status=new_status,
+        notes="10s Video Gemini multimodal analysis + Track F priority pipeline completed.",
+    ))
+
+    db.commit()
+    db.refresh(incident)
+    return incident

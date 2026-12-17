@@ -33,6 +33,7 @@ from app.schemas.incident import (
 )
 from app.schemas.report import format_utc_z, ReportDetailResponse
 from app.core.shared_config import PRIORITY_WEIGHTS, LIVE_PRIORITY_WEIGHTS, CATEGORY_DEPARTMENT_MAPPINGS
+from app.core.upload_validation import split_evidence_urls
 
 logger = logging.getLogger("urbanpulse.api.incidents")
 
@@ -171,7 +172,7 @@ def serialize_incident_response(inc: Incident, db: Session) -> IncidentResponse:
     ]
 
     evidence_records = db.query(ImageEvidence).filter(ImageEvidence.report_id.in_(rep_ids)).all() if rep_ids else []
-    photo_urls = [f"/uploads/{os.path.basename(ev.file_path)}" for ev in evidence_records if ev.file_path]
+    photo_urls, video_urls = split_evidence_urls(evidence_records)
 
     resolved_address = inc.address
     if not resolved_address and reports_data and reports_data[0].address:
@@ -195,6 +196,7 @@ def serialize_incident_response(inc: Incident, db: Session) -> IncidentResponse:
         location=loc,
         address=resolved_address,
         photos=photo_urls,
+        videos=video_urls,
         created_at=format_utc_z(inc.created_at),
         updated_at=format_utc_z(inc.updated_at),
         linked_reports_count=max(1, report_count),
@@ -272,24 +274,27 @@ def get_incident(
 
     base = serialize_incident_response(inc, db)
     base_data = base.model_dump()
-    base_data["linked_reports"] = [
-        ReportDetailResponse(
-            id=r.id,
-            description=r.description,
-            category=r.category,
-            status=r.status,
-            data_source=r.data_source,
-            latitude=r.latitude,
-            longitude=r.longitude,
-            address=r.address,
-            consent=r.consent,
-            incident_id=r.incident_id or inc.id,
-            photos=[f"/uploads/{os.path.basename(ev.file_path)}" for ev in r.image_evidence if ev.file_path],
-            created_at=format_utc_z(r.created_at),
-            updated_at=format_utc_z(r.updated_at),
+    base_data["linked_reports"] = []
+    for r in linked_reports_data:
+        r_photos, r_videos = split_evidence_urls(r.image_evidence)
+        base_data["linked_reports"].append(
+            ReportDetailResponse(
+                id=r.id,
+                description=r.description,
+                category=r.category,
+                status=r.status,
+                data_source=r.data_source,
+                latitude=r.latitude,
+                longitude=r.longitude,
+                address=r.address,
+                consent=r.consent,
+                incident_id=r.incident_id or inc.id,
+                photos=r_photos,
+                videos=r_videos,
+                created_at=format_utc_z(r.created_at),
+                updated_at=format_utc_z(r.updated_at),
+            )
         )
-        for r in linked_reports_data
-    ]
     return IncidentDetailResponse(**base_data)
 
 
@@ -721,6 +726,10 @@ def assign_incident_department(
             {Report.status: ReportStatus.assigned.value},
             synchronize_session=False
         )
+
+    from app.services.coin_service import award_coins_for_assigned_incident
+    award_coins_for_assigned_incident(db, inc.id, assign_in.department_name)
+
     db.commit()
     db.refresh(inc)
     return serialize_incident_response(inc, db)

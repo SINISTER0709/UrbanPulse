@@ -92,6 +92,7 @@ class IncidentResponse(BaseModel):
     location: Optional[LocationCoords] = None
     address: Optional[str] = None
     photos: List[str] = []
+    videos: List[str] = []
     created_at: str
     updated_at: str
     linked_reports_count: int = 1

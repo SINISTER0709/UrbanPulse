@@ -11,6 +11,7 @@ from app.models.review import AdminReview
 from app.models.action_brief import ActionBrief
 from app.models.poi import POI
 from app.models.config_model import PlatformConfig
+from app.models.coin import CoinTransaction
 
 __all__ = [
     "Base",
@@ -34,4 +35,5 @@ __all__ = [
     "ActionBrief",
     "POI",
     "PlatformConfig",
+    "CoinTransaction",
 ]

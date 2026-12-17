@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     LLM_TIMEOUT_SECONDS: float = 20.0
     RAG_LLM_MODEL: str = "llama3.2:3b"
 
+    # Multimodal 10s Video Analysis (Google Gemini SDK)
+    GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+
     model_config = SettingsConfigDict(
         env_file=(BACKEND_ENV_FILE, ".env"),
         env_file_encoding="utf-8",

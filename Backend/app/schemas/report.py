@@ -50,6 +50,7 @@ class ReportDetailResponse(BaseModel):
     incident_id: Optional[str] = None
     incident_status: Optional[str] = None
     photos: List[str] = []
+    videos: List[str] = []
     created_at: str
     updated_at: str
 
@@ -65,3 +66,22 @@ class ReportDetailResponse(BaseModel):
 class ComplaintListResponse(BaseModel):
     total: int
     items: List[ReportDetailResponse]
+
+
+class VideoComplaintResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    status: str
+    report_id: Optional[str] = None
+    incident_id: Optional[str] = None
+    category: str
+    severity: Optional[str] = None
+    generated_description: Optional[str] = None
+    reasoning: Optional[str] = None
+    confidence: Optional[float] = None
+    model_name: Optional[str] = None
+    frames_analyzed: int = 0
+    video_url: Optional[str] = None
+    message: Optional[str] = None
+    data_source: str = "user_submitted"
+    created_at: Optional[str] = None

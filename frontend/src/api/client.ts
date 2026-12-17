@@ -329,6 +329,8 @@ function normIncident(i: any) {
     ...i,
     priority: p,
     location: { latitude: lat, longitude: lng },
+    photos: Array.isArray(i.photos) ? i.photos : [],
+    videos: Array.isArray(i.videos) ? i.videos : [],
     reports: i.reports || i.linked_reports || [],
     assignments: i.assignments || [],
     admin_reviews: i.admin_reviews || [],
@@ -451,6 +453,83 @@ export const api = {
       fd.delete('photo');
       return (await http.post('/complaints', fd)).data;
     }
+  },
+
+  async submitVideo(fd: FormData) {
+    if (MOCK) {
+      store = loadStore();
+      const id = 'rpt_' + Math.random().toString(36).slice(2, 8);
+      const now = new Date().toISOString();
+      const lat = +(fd.get('lat') || 28.45);
+      const lng = +(fd.get('lng') || 77.58);
+      const address = ((fd.get('address') as string) || '').trim() || undefined;
+      const generated_description = 'Road pothole hazard captured via 10-second live citizen video.';
+      const category = 'road_damage';
+      const severity = 'High';
+      const rawVideo = fd.get('video');
+      const mockVideos =
+        rawVideo instanceof Blob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+          ? [URL.createObjectURL(rawVideo)]
+          : ([] as string[]);
+      const newReport = {
+        id,
+        description: generated_description,
+        category,
+        latitude: lat,
+        longitude: lng,
+        address,
+        presence_mode: 'present',
+        photos: [] as string[],
+        videos: mockVideos,
+        status: 'triaged',
+        created_at: now,
+      };
+      const newInc = {
+        id: 'inc_' + Math.random().toString(36).slice(2, 8),
+        category,
+        severity,
+        priority: 'high',
+        priority_score: 72,
+        urgent_review_flag: false,
+        score_breakdown: { S: 29.3, R: 10, T: 0, L: 3, E: 0, I: 5 },
+        status: 'open',
+        summary_text: generated_description,
+        address,
+        photos: [] as string[],
+        videos: mockVideos,
+        image_verdict: 'Visual Match',
+        location: { latitude: lat, longitude: lng },
+        created_at: now,
+        updated_at: now,
+        reports: [newReport],
+        assignments: [
+          {
+            id: 'asgn_' + Date.now(),
+            department_name: CATEGORY_DEPARTMENTS[category],
+            status: 'assigned',
+            assigned_at: now,
+          },
+        ],
+        admin_reviews: [],
+      };
+      computePriority(newInc);
+      store.incidents.unshift(newInc);
+      saveStore(store);
+      return wait({
+        status: 'triaged',
+        report_id: id,
+        incident_id: newInc.id,
+        category,
+        severity,
+        generated_description,
+        reasoning: 'Mock multimodal inspection detected dominant asphalt damage.',
+        confidence: 0.92,
+        frames_analyzed: 6,
+        data_source: 'user_submitted',
+        created_at: now,
+      });
+    }
+    return (await http.post('/complaints/video', fd)).data;
   },
 
   async track(id: string) {
@@ -776,5 +855,42 @@ export const api = {
     if (options?.submittedAt) fd.append('submitted_at', options.submittedAt);
     fd.append('image', file);
     return (await http.post('/evidence/analyze', fd)).data;
+  },
+
+  async citizenCoins() {
+    if (MOCK) {
+      store = loadStore();
+      const txList: any[] = [];
+      const seenReportIds = new Set<string>();
+      for (const inc of store.incidents || []) {
+        const assignments = inc.assignments || [];
+        const latestAssignment = assignments[assignments.length - 1];
+        if (!latestAssignment) continue;
+        for (const r of inc.reports || []) {
+          if (!r?.id || seenReportIds.has(r.id)) continue;
+          seenReportIds.add(r.id);
+          txList.push({
+            id: `coin_${r.id}`,
+            report_id: r.id,
+            incident_id: inc.id,
+            points: 20,
+            department_name: latestAssignment.department_name || 'Assigned Department',
+            created_at: latestAssignment.assigned_at || inc.updated_at || inc.created_at,
+          });
+        }
+      }
+      const total_points = txList.reduce((acc, tx) => acc + (tx.points || 0), 0);
+      return wait({
+        total_points,
+        rupee_value: Number((total_points / 5).toFixed(2)),
+        min_redeem_points: 100,
+        min_redeem_rupees: 20,
+        points_per_report: 20,
+        conversion_rate: '5 points = ₹1',
+        can_redeem: total_points >= 100,
+        transactions: txList,
+      });
+    }
+    return (await http.get('/citizen/coins')).data;
   },
 };

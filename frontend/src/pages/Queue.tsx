@@ -78,7 +78,7 @@ export default function Queue() {
     return (
     <div
       key={i.id}
-      className={`card p-3 transition-all ${
+      className={`card p-4 transition-all ${
         showUrgent
           ? 'border-l-4 border-l-red-600'
           : isResolvedSection
@@ -88,33 +88,35 @@ export default function Queue() {
     >
       <div className="flex flex-wrap items-center gap-3">
         <CatIcon c={i.category} />
-        <div className="flex-1 min-w-[11rem]">
+        <div className="flex-1 min-w-[12rem]">
           <Link
             to={'/admin/map/' + i.id}
-            className="font-semibold text-sm hover:underline hover:text-brand transition break-words"
+            className="font-semibold text-sm text-slate-900 hover:underline hover:text-brand transition break-words line-clamp-2"
           >
             {i.summary_text}
           </Link>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 mt-0.5">
             {CATEGORY_LABELS[i.category as keyof typeof CATEGORY_LABELS]} ·{' '}
             {i.assignments?.[0]?.department_name || 'Unassigned'} · {fmt(i.created_at)}
           </p>
         </div>
-        {showUrgent && <UrgentPill />}
-        <SevPill v={i.severity} />
-        <StatusPill v={i.status} />
-        <button
-          className="px-2.5 py-1 rounded-full bg-brand-light text-brand text-sm font-bold flex items-center gap-1 hover:bg-brand-light/80 transition"
-          aria-expanded={open === i.id}
-          aria-label={`Score ${i.priority_score}, show breakdown`}
-          onClick={() => setOpen(open === i.id ? '' : i.id)}
-        >
-          {i.priority_score}
-          <ChevronDown
-            size={14}
-            className={`transition-transform duration-200 ${open === i.id ? 'rotate-180' : ''}`}
-          />
-        </button>
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          {showUrgent && <UrgentPill />}
+          <SevPill v={i.severity} />
+          <StatusPill v={i.status} />
+          <button
+            className="px-2.5 py-1 rounded-full bg-brand-light text-brand text-sm font-bold flex items-center gap-1 hover:bg-brand-light/80 transition"
+            aria-expanded={open === i.id}
+            aria-label={`Score ${i.priority_score}, show breakdown`}
+            onClick={() => setOpen(open === i.id ? '' : i.id)}
+          >
+            {i.priority_score}
+            <ChevronDown
+              size={14}
+              className={`transition-transform duration-200 ${open === i.id ? 'rotate-180' : ''}`}
+            />
+          </button>
+        </div>
       </div>
 
       {open === i.id && (
@@ -123,7 +125,7 @@ export default function Queue() {
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2 mt-3">
+      <div className="flex flex-wrap gap-2 mt-3 pt-3 border-t border-slate-100">
         <button className="btn-s !py-1.5 text-xs sm:text-sm" onClick={() => setM({ k: 'override', i })}>
           <ShieldAlert size={14} />
           Override
@@ -204,7 +206,7 @@ export default function Queue() {
       </div>
 
       {/* Active Issues Section */}
-      <div className="space-y-2.5 stagger">
+      <div className="space-y-3 stagger">
         {!isStatusFiltered && (
           <div className="flex items-center justify-between pt-1">
             <h2 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
@@ -222,7 +224,7 @@ export default function Queue() {
       </div>
 
       {/* Resolved & Closed Issues Section (Separated so report queue is uncluttered) */}
-      {!isStatusFiltered && resolvedList.length > 0 && (
+      {!isStatusFiltered && (
         <div className="mt-8 pt-6 border-t border-slate-200 space-y-3">
           <div className="flex items-center justify-between bg-slate-100/80 px-4 py-2.5 rounded-xl border border-slate-200">
             <div className="flex items-center gap-2">
@@ -231,24 +233,32 @@ export default function Queue() {
                 Resolved & Closed Issues ({resolvedList.length})
               </h2>
             </div>
-            <button
-              onClick={() => setShowResolved(!showResolved)}
-              className="text-xs font-semibold text-brand hover:underline flex items-center gap-1 cursor-pointer"
-            >
-              {showResolved ? 'Hide section' : 'Show section'}
-              <ChevronDown
-                size={14}
-                className={`transition-transform duration-200 ${
-                  showResolved ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
+            {resolvedList.length > 0 && (
+              <button
+                onClick={() => setShowResolved(!showResolved)}
+                className="text-xs font-semibold text-brand hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                {showResolved ? 'Hide section' : 'Show section'}
+                <ChevronDown
+                  size={14}
+                  className={`transition-transform duration-200 ${
+                    showResolved ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+            )}
           </div>
 
-          {showResolved && (
-            <div className="space-y-2.5 stagger">
-              {resolvedList.map((i) => renderCard(i, true))}
+          {resolvedList.length === 0 ? (
+            <div className="card p-5 text-center text-xs text-slate-400 bg-slate-50/50 border-dashed">
+              No resolved or closed issues yet.
             </div>
+          ) : (
+            showResolved && (
+              <div className="space-y-3 stagger">
+                {resolvedList.map((i) => renderCard(i, true))}
+              </div>
+            )
           )}
         </div>
       )}
